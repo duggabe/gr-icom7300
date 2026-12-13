@@ -230,6 +230,37 @@ appears when it ends, reaches 64 characters, or after 2 s without new characters
 the last 20 lines. Its one-byte length field
 limits a line to 255 ASCII characters.
 
+## JS8Call alongside the flowgraph
+
+[JS8Call](https://github.com/JS8Call-improved/JS8Call-improved) can use the same radio, but
+not at the same time as the flowgraph: each needs the CI-V port and the radio's USB audio.
+
+1. In the console, type `/js8`. The radio goes to USB-D, FIL1 (3.0 kHz) with Twin PBT
+   centred, so the whole JS8 passband is heard even after `/rtty` left SSB-D on FIL2 with
+   the PBT shifted up.
+2. Close the flowgraph.
+3. Start JS8Call with Qt's PulseAudio backend (PipeWire provides it):
+   ```
+   QT_AUDIO_BACKEND=pulseaudio ./JS8Call-v3.0.3-x86_64.AppImage
+   ```
+   In its settings choose rig **Icom IC-7300MK2**, PTT **CAT**, mode **Data/Pkt**, and the
+   radio's codec ("USB Audio Device") for audio in and out.
+4. Quit JS8Call fully before starting the flowgraph again.
+
+Levels:
+
+- JS8Call goes through PipeWire; the flowgraph opens `plughw:CARD=Device` directly. Keep
+  PipeWire's volume for the radio's codec output at 100% (`wpctl status` lists it;
+  `wpctl set-volume <id> 1.0`), and leave the codec capture at 0 dB (Host setup).
+- Receive: aim for about 30 dB on JS8Call's input meter on band noise; adjust with the
+  radio's AF Output Level.
+- Transmit: the flowgraph sends at 0.3 of full scale (about -10.5 dB) and JS8Call at full
+  scale with **Pwr** at maximum. Set **Pwr** to about -10.5 dB and the same USB MOD Level
+  suits both. The demo's USB MOD Level slider starts at -1, so the flowgraph keeps that
+  level. Check with **Tune** into a dummy load: ALC should barely move.
+- Make the computer's own sound card PipeWire's default output, so desktop sounds don't
+  go to the radio's TX audio or hold the codec busy.
+
 ## Tests
 
 ```
