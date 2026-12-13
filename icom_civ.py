@@ -52,6 +52,7 @@ SUB_BREAK_IN = 0x47         # 00 off, 01 semi, 02 full
 CMD_EXT = 0x1A
 SUB_DATA_MODE = 0x06        # data: 00/01 (off/on), filter (00 when off, else 1-3)
 SUB_MENU = 0x05             # 1A 05 <item, 4-digit BCD> [data]: SET menu items
+SUB_FILTER_WIDTH = 0x03     # 1A 03 <code, 1 byte BCD>: IF filter width of the current filter
 MENU_USB_MOD_LEVEL = 81     # IC-7300MK2 (verified on hardware); level 0000-0255 = 0-100%
 MENU_KEYER_DECODE_KEY = 264 # IC-7300MK2 MENU SET: CW [KEYER/DECODE] key behaviour
 KEYER_DECODE_KEY = {"SELECT": 0x00, "KEYER": 0x01, "DECODE": 0x02}
@@ -141,6 +142,20 @@ def bcd4(n: int) -> bytes:
         raise ValueError(f"BCD value out of range: {n}")
     s = f"{n:04d}"
     return bytes([int(s[0]) << 4 | int(s[1]), int(s[2]) << 4 | int(s[3])])
+
+
+def width_to_code(hz: int) -> int:
+    """IF filter width for SSB/CW -> 1A 03 code: 50-500 Hz in 50 Hz steps (00-09),
+    600-3600 Hz in 100 Hz steps (10-40). (RTTY stops at 2700 Hz; AM and FM differ.)"""
+    if 50 <= hz <= 500 and hz % 50 == 0:
+        return hz // 50 - 1
+    if 600 <= hz <= 3600 and hz % 100 == 0:
+        return 10 + (hz - 600) // 100
+    raise ValueError(f"filter width must be 50-500 Hz (50 Hz steps) or 600-3600 Hz (100 Hz steps): {hz}")
+
+
+def code_to_width(code: int) -> int:
+    return (code + 1) * 50 if code <= 9 else 600 + (code - 10) * 100
 
 
 def from_bcd(data: bytes) -> int:
@@ -424,6 +439,16 @@ class CivPort:
         """Read Twin PBT (inner, outer) for the current filter, 0-255 (128 = centre)."""
         return tuple(from_bcd(self.transact(bytes([CMD_LEVEL, sub]), expect=bytes([CMD_LEVEL, sub])).payload[2:4])
                      for sub in (SUB_PBT_INNER, SUB_PBT_OUTER))
+
+    def set_filter_width(self, hz: int) -> None:
+        """Set the IF filter width of the current mode's selected filter (SSB/CW codes)."""
+        code = width_to_code(hz)
+        self.transact(bytes([CMD_EXT, SUB_FILTER_WIDTH, int(f"{code:02d}", 16)]))
+
+    def get_filter_width(self) -> int:
+        """Read the IF filter width (Hz) of the current mode's selected filter (SSB/CW)."""
+        p = self.transact(bytes([CMD_EXT, SUB_FILTER_WIDTH]), expect=bytes([CMD_EXT, SUB_FILTER_WIDTH])).payload
+        return code_to_width(from_bcd(p[2:3]))
 
     def set_break_in(self, mode: str) -> None:
         self.transact(bytes([CMD_FUNC, SUB_BREAK_IN, BREAK_IN[mode.upper()]]))

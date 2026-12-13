@@ -160,11 +160,11 @@ def build(with_cw_rx=False):
         block("status_box", "qtgui_edit_box_msg", (900, 300), type="string", value="'RX'",
               label="'Status'", is_pair="False", is_static="False", key="''",
               gui_hint="0,1,1,1"),
-        block("usb_mod_level", "variable_qtgui_range", (16, 600), label="USB MOD Level %",
-              rangeType="int", value=50, start=0, stop=100, step=1,
+        block("usb_mod_level", "variable_qtgui_range", (16, 600), label="USB MOD Level % (-1 = radio's)",
+              rangeType="int", value=-1, start=-1, stop=100, step=1,
               widget="counter_slider", gui_hint="1,0,1,1",
-              comment="Sent to the radio on start and when moved. Adjust while the "
-                      "test tone transmits until ALC barely moves."),
+              comment="-1 keeps the radio's level. Moving it sets the radio. Adjust "
+                      "while the test tone transmits until ALC barely moves."),
         block("tone_freq", "variable_qtgui_range", (16, 360), label="Test tone Hz",
               rangeType="float", value=1500, start=300, stop=2700, step=10,
               widget="counter_slider", gui_hint="1,1,1,1"),

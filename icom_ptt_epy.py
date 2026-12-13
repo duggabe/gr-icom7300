@@ -10,6 +10,8 @@ Message inputs:
          with FIL3, the narrowest filter, and set MENU > [KEYER/DECODE] to open the radio's CW DECODE screen.
          "LSB-D" / "USB-D": switch to that data mode with FIL2 and the passband shifted up
          (Twin PBT) so 2125/2295 Hz AFSK RTTY sits inside it.
+         "USB" / "LSB": back to that mode for voice: DATA off, FIL2 at 2.4 kHz, Twin PBT centred.
+         "JS8": USB-D with FIL1 (3.0 kHz) and Twin PBT centred, ready for JS8Call.
 Message outputs:
   status - symbol: RX, LEAD, TX, TAIL or CW. After an error, for error_hold_s seconds
            it reads "<state> | ERROR: ...", then returns to the plain state.
@@ -152,6 +154,10 @@ class blk(gr.basic_block):
             self._ctl.setup_cw_decode()
         elif cmd in ("LSB-D", "USB-D"):
             self._ctl.setup_data_mode(cmd[:3])
+        elif cmd in ("USB", "LSB"):
+            self._ctl.setup_voice_mode(cmd)
+        elif cmd == "JS8":
+            self._ctl.setup_data_mode("USB", filt=1, pbt=128)
         else:
             self._on_error(f"unknown radio command {cmd!r}")
 

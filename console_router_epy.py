@@ -7,7 +7,8 @@ Connect:
   display -> ZMQ PUB Message Sink (tcp://127.0.0.1:50252, bind True)
   cw   -> Icom CI-V PTT block's cw input
   radio -> Icom CI-V PTT block's radio input (optional: /cw sets up the radio's CW decoder,
-           /rtty puts the radio in LSB-D)
+           /rtty puts the radio in LSB-D, /usb puts it back in USB for voice, /js8 readies
+           it for JS8Call)
   rtty -> RTTY AFSK Mod's text input
   Icom CI-V PTT status -> status,  Icom CI-V PTT info and RTTY AFSK Mod info -> info
   RTTY Demod text -> rx_rtty,  CW Decoder text -> rx_cw (optional: the demo reads CW on
@@ -17,6 +18,11 @@ Each line typed in the console is sent in the current mode. Commands:
   /cw  /rtty   switch mode; CW is the default. /rtty (and starting in RTTY) also puts the
                radio in LSB-D; /cw (and starting in CW) puts it in CW mode, ready for its
                CW DECODE screen.
+  /usb         put the radio back in USB for voice (DATA off, FIL2 at 2.4 kHz, Twin PBT
+               centred).
+  /js8         ready the radio for JS8Call (USB-D, FIL1, Twin PBT centred). Then close
+               this flowgraph and start JS8Call; they can't share the CI-V port or audio.
+               Typed text is not sent in USB or JS8 mode; /cw or /rtty switches back.
   /stop        abort the current CW or RTTY transmission (an empty line does the same)
   /help        list the commands
 If rx_rtty / rx_cw are connected, the console shows received text for the current mode as
@@ -30,9 +36,13 @@ import threading
 import pmt
 from gnuradio import gr
 
-MODES = ("RTTY", "CW")
+MODES = ("RTTY", "CW")              # modes that send text
+CONSOLE_MODES = MODES + ("USB", "JS8")   # radio setup only; typed text is not sent
 HELP = ["Type a line and press Enter to send it in the current mode.",
-        "/rtty or /cw: switch mode (and the radio to LSB-D or CW).  /stop or empty line: abort.  /help: this list."]
+        "/rtty or /cw: switch mode (and the radio to LSB-D or CW).",
+        "/usb: radio back to USB for voice.",
+        "/js8: radio to USB-D FIL1 for JS8Call; then close this flowgraph and start JS8Call.",
+        "/stop or empty line: abort.  /help: this list."]
 QUIET_STATES = ("LEAD", "TAIL")     # brief PTT sequencing states, not worth showing
 TRACE = "TRACE: "                   # gr-webserver shows these lines on /trace, not the console
 
@@ -49,18 +59,18 @@ def _text(msg):
 class blk(gr.basic_block):
     """Routes gr-webserver console lines to CW or RTTY and shows radio status.
 
-    mode: 'CW' or 'RTTY' at start (the radio is set up as /cw or /rtty would); change it
-          from the console with /cw or /rtty.
+    mode: 'CW', 'RTTY', 'USB' or 'JS8' at start (the radio is set up as /cw, /rtty, /usb or
+          /js8 would); change it from the console with those commands.
     """
 
     def __init__(self, mode='CW'):
         gr.basic_block.__init__(self, name='Console Router', in_sig=None, out_sig=None)
         m = str(mode).upper()
-        self._mode = m if m in MODES else MODES[0]
+        self._mode = m if m in CONSOLE_MODES else MODES[0]
         self._state = None
         self._error = None
         self._greet = threading.Timer(0, lambda: None)
-        self._switched = False          # /cw or /rtty typed since start
+        self._switched = False          # /cw, /rtty, /usb or /js8 typed since start
         for port, handler in (("in", self._handle_in), ("status", self._handle_status),
                               ("info", self._handle_info), ("rx_rtty", self._handle_rx_rtty),
                               ("rx_cw", self._handle_rx_cw)):
@@ -87,7 +97,7 @@ class blk(gr.basic_block):
             self._setup_radio()
 
     def _setup_radio(self):
-        cmd = {"CW": "CW DECODE", "RTTY": "LSB-D"}[self._mode]
+        cmd = {"CW": "CW DECODE", "RTTY": "LSB-D", "USB": "USB", "JS8": "JS8"}[self._mode]
         self.message_port_pub(pmt.intern("radio"), pmt.intern(cmd))
 
     def _show(self, line):
@@ -107,11 +117,13 @@ class blk(gr.basic_block):
     def _handle_in(self, msg):
         line = _text(msg).strip()
         cmd = line.lower()
-        if cmd in ("/rtty", "/cw"):
+        if cmd in ("/rtty", "/cw", "/usb", "/js8"):
             self._mode = cmd[1:].upper()
             self._switched = True
             self._note(f"Mode {self._mode}")
             self._setup_radio()
+            if self._mode == "JS8":
+                self._note("Close this flowgraph, then start JS8Call.")
         elif cmd in ("", "/stop"):
             for m in MODES:
                 self._send(m, "")              # empty text = abort, in both blocks
@@ -121,6 +133,8 @@ class blk(gr.basic_block):
                 self._note(h)
         elif cmd.startswith("/"):
             self._note(f"Unknown command {line}. Type /help.")
+        elif self._mode not in MODES:
+            self._note(f"{self._mode} mode: text is not sent. Type /cw or /rtty.")
         else:
             self._send(self._mode, line)
 

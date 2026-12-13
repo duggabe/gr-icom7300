@@ -89,8 +89,10 @@ The watchdog unkeys after `tx_timeout_s`. `stop()` always unkeys.
 
 `cw_wpm` and `usb_mod_level` can be driven by GRC variables (e.g. QT GUI Range). Each is
 sent to the radio on start and whenever it changes; `0` / `-1` leaves the radio's
-setting alone. The demo's USB MOD Level slider starts at 50%, so starting the flowgraph
-sets the radio to 50%. Tick **Test tone**, press PTT and adjust it until ALC barely moves.
+setting alone. The demo's USB MOD Level slider starts at -1, so starting the flowgraph
+keeps the radio's level; other programs (e.g. JS8Call) then share the same setting. To set
+it, tick **Test tone**, press PTT and move the slider until ALC barely moves; the radio
+keeps that level after the flowgraph stops.
 
 ## RTTY
 
@@ -211,8 +213,10 @@ display lines back.
 
 | Console input | Action |
 |---|---|
-| text | send as RTTY or CW (current mode) |
+| text | send as RTTY or CW (current mode); not sent in USB or JS8 mode |
 | `/rtty`, `/cw` | switch mode (starts in the block's `mode` parameter, default CW); `/cw` also sets the radio up for its CW DECODE screen, `/rtty` puts it in LSB-D; both are refused while transmitting |
+| `/usb` | put the radio back in USB for voice on its microphone: DATA off, FIL2 (the SSB filter set) set to 2.4 kHz, Icom's standard, and Twin PBT centred. Typed text is not sent in USB mode (`* USB mode: text is not sent. Type /cw or /rtty.`); `/cw` or `/rtty` switches back. The block's `mode` can also be `'USB'` at start. Refused while transmitting |
+| `/js8` | ready the radio for JS8Call: USB-D, FIL1 (3.0 kHz) and Twin PBT centred, so the whole JS8 passband is heard after `/rtty` left SSB-D on FIL2 with the PBT shifted up. Then close the flowgraph and start JS8Call; the two can't share the CI-V port or the USB audio. Typed text is not sent in JS8 mode. The block's `mode` can also be `'JS8'`. Refused while transmitting |
 | `/stop` or an empty line | abort the CW or RTTY transmission in progress |
 | `/help` | list the commands |
 

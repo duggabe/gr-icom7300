@@ -19,7 +19,7 @@ import time
 from typing import Callable, Optional
 
 import icom_civ
-from icom_civ import CivError, CivNak
+from icom_civ import CivError, CivNak, width_to_code
 
 RX, LEAD, TX, TAIL, CW = "RX", "LEAD", "TX", "TAIL", "CW"
 
@@ -107,6 +107,17 @@ class TxController:
         if pbt is not None and not 0 <= pbt <= 255:
             raise ValueError("PBT must be 0-255")
         self._q.put(("datamode", sideband.upper(), filt, pbt))
+
+    def setup_voice_mode(self, sideband: str = "USB", filt: int = 2, width_hz: Optional[int] = 2400) -> None:
+        """Put the radio back for voice: USB or LSB with DATA off, filter `filt` (default
+        FIL2) set to `width_hz` (default 2.4 kHz, Icom's standard SSB FIL2; None leaves the
+        width alone) and Twin PBT centred. Nothing here transmits; the operator uses the
+        microphone. Ignored while transmitting."""
+        if filt not in (1, 2, 3):
+            raise ValueError("filter must be 1, 2 or 3")
+        if width_hz is not None:
+            width_to_code(width_hz)                 # ValueError now, not in the worker
+        self._q.put(("voicemode", sideband.upper(), filt, width_hz))
 
     def close(self, timeout: float = 2.0) -> None:
         """Unkey and stop the worker. Safe to call more than once."""
@@ -268,8 +279,30 @@ class TxController:
         except (CivError, ValueError) as e:
             self.on_error(f"{sideband}-D setup failed: {e}")
             return
-        self.on_info(f"Radio: {sideband}-D mode, FIL{filt}"
-                     + (", passband shifted up (Twin PBT)." if pbt is not None and pbt > 128 else "."))
+        if pbt is None:
+            pbt_note = "."
+        elif pbt == 128:
+            pbt_note = ", Twin PBT centred."
+        elif pbt > 128:
+            pbt_note = ", passband shifted up (Twin PBT)."
+        else:
+            pbt_note = ", passband shifted down (Twin PBT)."
+        self.on_info(f"Radio: {sideband}-D mode, FIL{filt}{pbt_note}")
+
+    def _on_voicemode(self, sideband: str, filt: int, width_hz: Optional[int]) -> None:
+        if self._state != RX:
+            self.on_error("radio setup ignored: transmitting")
+            return
+        try:
+            self.civ.set_mode(sideband, data=False, filt=filt)
+            if width_hz is not None:
+                self.civ.set_filter_width(width_hz)
+            self.civ.set_twin_pbt(128, 128)
+        except (CivError, ValueError) as e:
+            self.on_error(f"{sideband} setup failed: {e}")
+            return
+        width = f" {width_hz / 1000:g} kHz" if width_hz is not None else ""
+        self.on_info(f"Radio: {sideband} mode (DATA off), FIL{filt}{width}, Twin PBT centred.")
 
     def _on_timer(self) -> None:
         s = self._state

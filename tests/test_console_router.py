@@ -112,6 +112,33 @@ class TestConsoleRouter(unittest.TestCase):
         for want in ("* Mode RTTY. Type /help for commands.", "* Mode CW", "* Stop", "* Mode RTTY", "* Unknown command /bogus. Type /help."):
             self.assertIn(want, lines)
 
+    def test_usb_mode(self):
+        self.type("/usb")
+        self.type("HELLO")                                   # not sent in USB mode
+        self.type("/stop")                                   # still aborts both
+        self.type("/cw")
+        self.type("TEST")
+        self.assertEqual(self.stored(self.radio), ["USB", "CW DECODE"])
+        self.assertEqual(self.stored(self.cw), ["", "TEST"])
+        self.assertEqual(self.stored(self.rtty), [""])
+        time.sleep(0.6)
+        lines = self.screen_lines()
+        for want in ("* Mode USB", "* USB mode: text is not sent. Type /cw or /rtty.", "* Mode CW"):
+            self.assertIn(want, lines)
+
+    def test_js8_mode(self):
+        self.type("/js8")
+        self.type("HELLO")                                   # not sent in JS8 mode
+        self.type("/rtty")
+        self.assertEqual(self.stored(self.radio), ["JS8", "LSB-D"])
+        self.assertEqual(self.stored(self.cw), [])
+        self.assertEqual(self.stored(self.rtty), [])
+        time.sleep(0.6)
+        lines = self.screen_lines()
+        for want in ("* Mode JS8", "* Close this flowgraph, then start JS8Call.",
+                     "* JS8 mode: text is not sent. Type /cw or /rtty.", "* Mode RTTY"):
+            self.assertIn(want, lines)
+
     def test_received_text_follows_mode(self):
         self.post("rx_cw", "CW BEFORE")
         self.type("/cw")
@@ -151,6 +178,37 @@ class TestConsoleRouterDefault(TestConsoleRouter):
 
     test_received_text_follows_mode = None
     test_status_display = None
+    test_usb_mode = None
+
+
+class TestConsoleRouterStartJs8(TestConsoleRouterDefault):
+    """Starting in JS8: the greeting readies the radio for JS8Call, and text isn't sent."""
+
+    def router_args(self):
+        return {"mode": "JS8"}
+
+    def test_routing_and_commands(self):
+        time.sleep(1.0)                                     # greeting timer
+        self.assertIn("* Mode JS8. Type /help for commands.", self.screen_lines())
+        self.assertEqual(self.stored(self.radio), ["JS8"])
+        self.type("CQ TEST")
+        self.assertEqual(self.stored(self.cw), [])
+        self.assertEqual(self.stored(self.rtty), [])
+
+
+class TestConsoleRouterStartUsb(TestConsoleRouterDefault):
+    """Starting in USB: the greeting puts the radio in USB, and text isn't sent."""
+
+    def router_args(self):
+        return {"mode": "USB"}
+
+    def test_routing_and_commands(self):
+        time.sleep(1.0)                                     # greeting timer
+        self.assertIn("* Mode USB. Type /help for commands.", self.screen_lines())
+        self.assertEqual(self.stored(self.radio), ["USB"])
+        self.type("CQ TEST")
+        self.assertEqual(self.stored(self.cw), [])
+        self.assertEqual(self.stored(self.rtty), [])
 
 
 if __name__ == "__main__":

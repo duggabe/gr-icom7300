@@ -250,6 +250,37 @@ class TestController(unittest.TestCase):
             with self.assertRaises(ValueError):
                 self.c.setup_data_mode("LSB", **bad)
 
+    def test_usb_voice_setup(self):
+        r = FakeRadio()
+        r.mode = (0x00, 0x02)                     # LSB-D FIL2 with PBT shifted (after /rtty)
+        r.pbt = {0x07: 250, 0x08: 250}
+        r.width = 16                              # 1.2 kHz
+        self.r, self.port, self.c, rec = make(r)
+        self.c.setup_voice_mode("USB")
+        self.wait_info(rec)
+        self.assertEqual(rec.errors, [])
+        self.assertEqual(r.mode, (0x01, 0x02))    # USB, FIL2
+        self.assertEqual(r.settings[-1], b"\x1a\x06\x00\x00")   # DATA off
+        self.assertEqual(r.pbt, {0x07: 128, 0x08: 128})          # centred
+        self.assertEqual(r.width, 28)                            # 2.4 kHz
+        self.assertIn("USB mode (DATA off), FIL2 2.4 kHz, Twin PBT centred", rec.infos[0])
+        for bad in (dict(filt=4), dict(width_hz=2450)):
+            with self.assertRaises(ValueError):
+                self.c.setup_voice_mode("USB", **bad)
+
+    def test_js8_data_setup(self):
+        r = FakeRadio()
+        r.mode = (0x00, 0x02)                     # LSB-D FIL2 with PBT shifted (after /rtty)
+        r.pbt = {0x07: 250, 0x08: 250}
+        self.r, self.port, self.c, rec = make(r)
+        self.c.setup_data_mode("USB", filt=1, pbt=128)
+        self.wait_info(rec)
+        self.assertEqual(rec.errors, [])
+        self.assertEqual(r.mode, (0x01, 0x01))    # USB, FIL1
+        self.assertEqual(r.settings[-1], b"\x1a\x06\x01\x01")   # DATA on, FIL1
+        self.assertEqual(r.pbt, {0x07: 128, 0x08: 128})          # centred
+        self.assertIn("USB-D mode, FIL1, Twin PBT centred.", rec.infos[0])
+
     def test_cw_decode_setup_refused_while_tx(self):
         self.r, self.port, self.c, rec = make(lead=0.0)
         self.c.ptt(True)

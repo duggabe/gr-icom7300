@@ -29,6 +29,7 @@ class FakeRadio:
         self.settings = []
         self.mode = (0x01, 0x01)       # USB, FIL1
         self.pbt = {0x07: 128, 0x08: 128}
+        self.width = 28                # 1A 03 code: 2.4 kHz
         self._out = queue.Queue()
         self._parser = civ.FrameParser()
 
@@ -70,6 +71,11 @@ class FakeRadio:
             if len(p) == 2:
                 return reply(p + civ.bcd4(self.pbt[p[1]]))
             self.pbt[p[1]] = civ.from_bcd(p[2:4])
+            return reply(bytes([civ.ACK]))
+        if p[:2] == bytes([civ.CMD_EXT, civ.SUB_FILTER_WIDTH]):
+            if len(p) == 2:
+                return reply(p + bytes([int(f"{self.width:02d}", 16)]))
+            self.width = civ.from_bcd(p[2:3])
             return reply(bytes([civ.ACK]))
         if p[0] == civ.CMD_SEND_CW and 2 <= len(p) <= 31:
             self.cw.append(p[1:])
@@ -142,6 +148,18 @@ class TestPort(unittest.TestCase):
             self.assertIn(bytes.fromhex("FEFEB6E014080255FD"), r.writes)
             with self.assertRaises(ValueError):
                 c.set_twin_pbt(256, 128)
+
+    def test_filter_width(self):
+        self.assertEqual([civ.width_to_code(h) for h in (50, 500, 600, 2400, 3600)], [0, 9, 10, 28, 40])
+        self.assertEqual([civ.code_to_width(c) for c in (0, 9, 10, 28, 40)], [50, 500, 600, 2400, 3600])
+        for bad in (0, 75, 550, 2450, 3700):
+            with self.assertRaises(ValueError):
+                civ.width_to_code(bad)
+        r = FakeRadio()
+        with port(r) as c:
+            c.set_filter_width(1800)
+            self.assertIn(bytes.fromhex("FEFEB6E01A0322FD"), r.writes)     # code 22, BCD
+            self.assertEqual(c.get_filter_width(), 1800)
 
     def test_nak(self):
         with port(FakeRadio(nak=True)) as c:
