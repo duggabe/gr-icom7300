@@ -4,3 +4,5 @@ __pycache__/
 icom_tx_demo.py
 icom_tx_demo_*.py
 *.grc.bak
+# private Claude Code notes for this machine
+CLAUDE.local.md
