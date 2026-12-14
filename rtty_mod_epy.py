@@ -37,7 +37,8 @@ class blk(gr.sync_block):
     preamble_s: mark idle after the radio reports TX, before the text
     postamble_s: mark tail after the text
     release_delay_s: wait after the last sample before releasing PTT; must cover the
-        audio buffering between this block and the radio (about 0.4 s in the demo)
+        audio buffering between this block and the radio (about 0.4 s in the station
+        flowgraph)
     """
 
     def __init__(self, samp_rate=48000, baud=45.45, mark_hz=2125.0, space_hz=2295.0,

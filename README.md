@@ -18,10 +18,10 @@ Not designed for voice.
 | `rtty_mod_epy.py` | Source of the RTTY AFSK Mod Embedded Python Block (float audio out). |
 | `rtty_demod_epy.py` | Source of the RTTY Demod Embedded Python Block (float audio in, text lines and a scrolling preview out). |
 | `cw_rx.py` | CW decoder: tone filter with AFC, keying detector with squelch, adaptive speed, Morse table. No GNU Radio dependency. |
-| `cw_demod_epy.py` | Source of the CW Decoder Embedded Python Block (float audio in, text lines out). Not in the demo flowgraph (see "CW receive"). |
+| `cw_demod_epy.py` | Source of the CW Decoder Embedded Python Block (float audio in, text lines out). Not in the station flowgraph (see "CW receive"). |
 | `console_router_epy.py` | Source of the Console Router Embedded Python Block: connects the gr-webserver browser console to CW and RTTY and shows radio status there. |
-| `icom_tx_demo.grc` | Demo flowgraph: PTT button, WPM and USB MOD Level sliders, status, gr-webserver console for CW and RTTY text, test tone + RTTY → Mute → radio USB audio; radio USB audio → RTTY Demod → console and a scrolling RTTY RX preview, plus a tuning waterfall and RX Reverse checkbox. CW is read on the radio's own CW DECODE screen. |
-| `tools/make_grc.py` | Builds `icom_tx_demo.grc` from scratch (overwrites it; `--with-cw-rx` adds the CW Decoder), or with `--update-code [FILE.grc]` copies the current block code into an existing flowgraph and keeps your GRC edits. See "Changing the flowgraph". |
+| `ICOM_station_control.grc` | Station flowgraph: PTT button, WPM and USB MOD Level sliders, status, gr-webserver console for CW and RTTY text, test tone + RTTY → Mute → radio USB audio; radio USB audio → RTTY Demod → console and a scrolling RTTY RX preview, plus a tuning waterfall and RX Reverse checkbox. CW is read on the radio's own CW DECODE screen. |
+| `tools/make_grc.py` | Builds `ICOM_station_control.grc` from scratch (overwrites it; `--with-cw-rx` adds the CW Decoder), or with `--update-code [FILE.grc]` copies the current block code into an existing flowgraph and keeps your GRC edits. See "Changing the flowgraph". |
 | `tests/` | Tests against a simulated radio, including a pty-based GNU Radio end-to-end test. |
 
 ## Radio setup (MENU › SET › Connectors)
@@ -70,7 +70,7 @@ python3 icom_civ.py --port ... usbmod          # read USB MOD Level; 'usbmod 45'
 
 ## GNU Radio
 
-Open `icom_tx_demo.grc` from this directory, so the generated block can import
+Open `ICOM_station_control.grc` from this directory, so the generated block can import
 `icom_civ.py`. Otherwise set the block's `lib_dir`. Check the `radio_addr` and `audio_dev`
 variables and replace the test tone with your modulator. `serial_port` finds the first
 IC-7300MK2 CI-V port (`/dev/serial/by-id/usb-Icom_Inc._IC-7300MK2_*-if00`) when the flowgraph
@@ -89,7 +89,7 @@ The watchdog unkeys after `tx_timeout_s`. `stop()` always unkeys.
 
 `cw_wpm` and `usb_mod_level` can be driven by GRC variables (e.g. QT GUI Range). Each is
 sent to the radio on start and whenever it changes; `0` / `-1` leaves the radio's
-setting alone. The demo's USB MOD Level slider starts at -1, so starting the flowgraph
+setting alone. The flowgraph's USB MOD Level slider starts at -1, so starting the flowgraph
 keeps the radio's level; other programs (e.g. JS8Call) then share the same setting. To set
 it, tick **Test tone**, press PTT and move the slider until ALC barely moves; the radio
 keeps that level after the flowgraph stops.
@@ -153,7 +153,7 @@ RTTY is decoded in the flowgraph. There are two outputs:
 
 ## CW receive
 
-The demo uses the radio's own CW decoder (next section), which shows each character as it
+The flowgraph uses the radio's own CW decoder (next section), which shows each character as it
 arrives. Block **CW Decoder** (`python3 tools/make_grc.py --with-cw-rx` only) decodes the radio's USB audio in CW mode and sends each received line
 to the console (shown in console mode CW, `/cw`).
 
@@ -201,7 +201,7 @@ Notes:
 ## Text console (gr-webserver)
 
 Text in and out goes through [gr-webserver](https://github.com/duggabe/gr-webserver), a
-terminal-style browser page, instead of QT GUI Message Edit Boxes. The demo uses gr-webserver
+terminal-style browser page, instead of QT GUI Message Edit Boxes. The flowgraph uses gr-webserver
 v2.1 (ZMQ PUB/SUB): a ZMQ SUB Message Source on `tcp://127.0.0.1:50251` (bind off) feeds the
 **Console Router**, and a ZMQ PUB Message Sink on `tcp://127.0.0.1:50252` (bind on) carries its
 display lines back.
@@ -243,21 +243,30 @@ not at the same time as the flowgraph: each needs the CI-V port and the radio's 
    ```
    QT_AUDIO_BACKEND=pulseaudio ./JS8Call-v3.0.3-x86_64.AppImage
    ```
-   In its settings choose rig **Icom IC-7300MK2**, PTT **CAT**, mode **Data/Pkt**, and the
-   radio's codec ("USB Audio Device") for audio in and out.
+   In its settings choose rig **Icom IC-7300MK2**, PTT **CAT**, mode **Data/Pkt**, Split
+   Operation **Fake It** (Hamlib can't read the IC-7300's VFO: "rig_get_vfo: no get_vfo"),
+   **Tx delay 0.5 s**, and the radio's codec ("USB Audio Device") for audio in and out.
 4. Quit JS8Call fully before starting the flowgraph again.
 
 Levels:
 
-- JS8Call goes through PipeWire; the flowgraph opens `plughw:CARD=Device` directly. Keep
-  PipeWire's volume for the radio's codec output at 100% (`wpctl status` lists it;
-  `wpctl set-volume <id> 1.0`), and leave the codec capture at 0 dB (Host setup).
+- JS8Call goes through PipeWire; the flowgraph opens `plughw:CARD=Device` directly, so
+  PipeWire's volume for the codec output affects JS8Call only. Leave the codec capture at
+  0 dB (Host setup); in PipeWire that is 0.42 on "USB Audio Device Mono".
 - Receive: aim for about 30 dB on JS8Call's input meter on band noise; adjust with the
   radio's AF Output Level.
-- Transmit: the flowgraph sends at 0.3 of full scale (about -10.5 dB) and JS8Call at full
-  scale with **Pwr** at maximum. Set **Pwr** to about -10.5 dB and the same USB MOD Level
-  suits both. The demo's USB MOD Level slider starts at -1, so the flowgraph keeps that
-  level. Check with **Tune** into a dummy load: ALC should barely move.
+- Transmit: the flowgraph sends at 0.3 of full scale (about -10.5 dB). Put the same
+  -10.5 dB in PipeWire's volume for the codec output and leave JS8Call's **Pwr** at the top
+  (0 dB); then the same USB MOD Level suits both. `wpctl status` lists the output
+  ("USB Audio Device Digital Stereo"); `wpctl set-volume <id> 0.668` sets -10.5 dB
+  (wpctl's scale is cubic). Don't use **Pwr** for the -10.5 dB: JS8Call applies it as a
+  stream volume just after each transmission starts.
+- Tx delay: with the default 0.2 s, ALC jumps at every key-up, before the audio starts,
+  and settles within about half a second. 0.5 s lets the radio settle first.
+- The flowgraph's USB MOD Level slider starts at -1, so it keeps the radio's level.
+- At low RF power the IC-7300's ALC meter reads several bars even with no audio, because
+  the radio holds power down through the ALC; judge drive at higher power, into a dummy
+  load.
 - Make the computer's own sound card PipeWire's default output, so desktop sounds don't
   go to the radio's TX audio or hold the codec busy.
 
@@ -274,7 +283,7 @@ not answer CI-V; echo back off; audio codec is C-Media `CARD=Device`; ID and PTT
 reads work; CI-V PTT keys and unkeys with confirmed TX/RX; the CW keyer (CW mode, semi
 break-in, speed) sends cleanly, and text over 30 characters sent as back-to-back chunks
 has no gap. USB MOD Level is SET-menu item `1A 05 0081` on the MK2 (level 0–255,
-radio shows floor(level×100/255) %); read and write verified. The demo flowgraph's TX
+radio shows floor(level×100/255) %); read and write verified. The flowgraph's TX
 audio reaches the radio and the USB MOD Level slider changes ALC while transmitting.
 Sidetone: SET > CW-KEY Set, items `0218` (level) and `0219` (limit to AF gain).
 
@@ -290,7 +299,7 @@ computer) decoded our transmitted RTTY correctly over the air (into a dummy load
 ## Changing the flowgraph
 
 Once you edit the flowgraph in GRC, the saved `.grc` is the master copy. Don't run
-`tools/make_grc.py` without options after that: it rebuilds the demo from scratch.
+`tools/make_grc.py` without options after that: it rebuilds the flowgraph from scratch.
 
 | You changed | Do this |
 |---|---|
@@ -301,4 +310,4 @@ Once you edit the flowgraph in GRC, the saved `.grc` is the master copy. Don't r
 `--update-code` finds the blocks by their code ("Icom CI-V PTT", "RTTY AFSK Mod"), so renamed
 blocks and copies in other flowgraphs work too. Parameter values set in GRC are kept; the
 previous file is saved as `FILE.grc.bak`. Commit the `.grc` before regenerating, so
-`git checkout icom_tx_demo.grc` can undo anything.
+`git checkout ICOM_station_control.grc` can undo anything.

@@ -1,16 +1,16 @@
 #!/usr/bin/env python3
-"""Generate icom_tx_demo.grc with icom_ptt_epy.py, rtty_mod_epy.py, rtty_demod_epy.py,
+"""Generate ICOM_station_control.grc with icom_ptt_epy.py, rtty_mod_epy.py, rtty_demod_epy.py,
 cw_demod_epy.py and console_router_epy.py embedded as Embedded Python Blocks.
 
 Two modes:
-    python3 tools/make_grc.py [--with-cw-rx]  build the demo .grc from scratch
+    python3 tools/make_grc.py [--with-cw-rx]  build the .grc from scratch
                                               (overwrites it: any GRC edits are lost);
                                               --with-cw-rx adds the CW Decoder
     python3 tools/make_grc.py --update-code [FILE.grc]
                                               copy the current block files
                                               (see BLOCK_FILES) into the Embedded Python
                                               Blocks of an existing flowgraph (default
-                                              icom_tx_demo.grc), keeping everything else
+                                              ICOM_station_control.grc), keeping everything else
 
 --update-code finds the blocks by what their code says they are ("Icom CI-V PTT",
 "RTTY AFSK Mod", "RTTY Demod", "CW Decoder", "Console Router"), so renamed blocks and extra copies are updated too. Parameter values
@@ -18,7 +18,7 @@ you set in GRC are kept; parameters new in the code get their defaults. The prev
 file is saved as FILE.grc.bak. Close the flowgraph in GRC first, or GRC may save its
 old copy over the update.
 
-Demo flowgraph:
+Station flowgraph:
     test tone (checkbox) --+
                            +--> Add -> Mute -> Audio Sink (radio USB codec)
     [RTTY AFSK Mod] -------+
@@ -114,7 +114,7 @@ def update_code(path):
 
 def main():
     ap = argparse.ArgumentParser(description=__doc__.split("\n\n")[0])
-    ap.add_argument("--update-code", nargs="?", const=os.path.join(ROOT, "icom_tx_demo.grc"),
+    ap.add_argument("--update-code", nargs="?", const=os.path.join(ROOT, "ICOM_station_control.grc"),
                     metavar="FILE.grc", help="update embedded block code in an existing .grc")
     ap.add_argument("--with-cw-rx", action="store_true",
                     help="also build the flowgraph's CW Decoder (CW is normally read on the "
@@ -253,7 +253,7 @@ def build(with_cw_rx=False):
 
     fg = {
         "options": {
-            "parameters": {"id": "icom_tx_demo", "title": "Icom IC-7300 TX demo",
+            "parameters": {"id": "ICOM_station_control", "title": "ICOM Station Control",
                            "generate_options": "qt_gui", "output_language": "python",
                            "run": "True", "run_options": "prompt", "catch_exceptions": "True",
                            "window_size": "(600,300)", "placement": "(0,0)",
@@ -285,7 +285,7 @@ def build(with_cw_rx=False):
         "metadata": {"file_format": 1, "grc_version": "3.10.12.0"},
     }
     fg["connections"] += rx_connections + (cw_rx_connections if with_cw_rx else [])
-    out = os.path.join(ROOT, "icom_tx_demo.grc")
+    out = os.path.join(ROOT, "ICOM_station_control.grc")
     with open(out, "w") as f:
         yaml.safe_dump(fg, f, sort_keys=False, width=100)
     print("wrote", out)

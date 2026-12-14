@@ -11,8 +11,8 @@ Connect:
            it for JS8Call)
   rtty -> RTTY AFSK Mod's text input
   Icom CI-V PTT status -> status,  Icom CI-V PTT info and RTTY AFSK Mod info -> info
-  RTTY Demod text -> rx_rtty,  CW Decoder text -> rx_cw (optional: the demo reads CW on
-  the radio's CW DECODE screen and leaves rx_cw unconnected)
+  RTTY Demod text -> rx_rtty,  CW Decoder text -> rx_cw (optional: the station flowgraph
+  reads CW on the radio's CW DECODE screen and leaves rx_cw unconnected)
 
 Each line typed in the console is sent in the current mode. Commands:
   /cw  /rtty   switch mode; CW is the default. /rtty (and starting in RTTY) also puts the
