@@ -295,6 +295,10 @@ the RTTY RX preview box scrolled with them; `/rtty` switched the radio to LSB-D;
 aborted an RTTY transmission (into a dummy load, 2 W); TX/RX state changes appeared on
 gr-webserver's /trace page. A separate receiver (an RTL-SDR RTTY flowgraph on another
 computer) decoded our transmitted RTTY correctly over the air (into a dummy load, 2 W).
+2026-12-13: `/usb` set the radio to USB, DATA off, FIL2 at 2.4 kHz with Twin PBT centred;
+`/js8` set USB-D, FIL1 with Twin PBT centred, and JS8Call (run after closing the
+flowgraph) completed a QSO on 20 m; the USB MOD Level slider at -1 left the radio's level
+unchanged.
 
 ## Changing the flowgraph
 
