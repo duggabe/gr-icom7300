@@ -2,7 +2,7 @@
 """Generate ICOM_station_control.grc with icom_ptt_epy.py, rtty_mod_epy.py, rtty_demod_epy.py,
 cw_demod_epy.py and console_router_epy.py embedded as Embedded Python Blocks.
 
-Two modes:
+Three modes:
     python3 tools/make_grc.py [--with-cw-rx]  build the .grc from scratch
                                               (overwrites it: any GRC edits are lost);
                                               --with-cw-rx adds the CW Decoder
@@ -11,6 +11,10 @@ Two modes:
                                               (see BLOCK_FILES) into the Embedded Python
                                               Blocks of an existing flowgraph (default
                                               ICOM_station_control.grc), keeping everything else
+    python3 tools/make_grc.py --add-cw-rx [FILE.grc]
+                                              add the CW Decoder (and a cw_pitch variable) to
+                                              an existing flowgraph, wired to its Audio Source,
+                                              Icom CI-V PTT and Console Router; keeps your layout
 
 --update-code finds the blocks by what their code says they are ("Icom CI-V PTT",
 "RTTY AFSK Mod", "RTTY Demod", "CW Decoder", "Console Router"), so renamed blocks and extra copies are updated too. Parameter values
@@ -32,7 +36,7 @@ Station flowgraph:
                                                     -> preview -> RTTY RX box (scrolling)
                                    -> Resampler /8 -> Waterfall (tuning, 0-3 kHz)
                                    -> [CW Decoder] -> text -> [Console Router] rx_cw
-                                      (--with-cw-rx only; CW is read on the radio's screen)
+                                      (--with-cw-rx or --add-cw-rx only; CW is read on the radio's screen)
 """
 
 import argparse
@@ -111,6 +115,100 @@ def update_code(path):
         print("nothing to update")
     return 0
 
+def cw_rx_blocks_for(src, io, name, coord, pitch_coord, wpm="cw_wpm", samp_rate="samp_rate",
+                     with_pitch=True):
+    """The CW Decoder block (and its cw_pitch variable) as used by --with-cw-rx."""
+    blocks = []
+    if with_pitch:
+        blocks.append(block("cw_pitch", "variable", pitch_coord, value=600,
+                            comment="Radio CW Pitch (FUNCTION > CW pitch knob, or MENU); the "
+                                    "CW decoder follows tones within 150 Hz of it"))
+    dec = block(name, "epy_block", coord, _source_code=src,
+                samp_rate=samp_rate, pitch_hz="cw_pitch", afc_hz=150.0, wpm=wpm,
+                squelch=6.5, line_width=64, holdoff_s=0.5, lib_dir="''")
+    dec["states"]["_io_cache"] = repr(tuple(io))
+    blocks.append(dec)
+    return blocks
+
+
+def cw_rx_connections_for(decoder, audio_in, ptt, router):
+    return [
+        [decoder, "text", router, "rx_cw"],
+        [ptt, "status", decoder, "status"],
+        [audio_in, "0", decoder, "0"],
+    ]
+
+
+def _epy_name(b, epy_block_io):
+    """What an epy block's code says it is ("CW Decoder", ...), or None."""
+    if b.get("id") != "epy_block":
+        return None
+    try:
+        return epy_block_io.extract(b.get("parameters", {}).get("_source_code", "")).name
+    except Exception:
+        return None
+
+
+def add_cw_rx(path):
+    """Add the CW Decoder (and cw_pitch) to an existing .grc, keeping everything else.
+    Returns 0 if ok (or already there), 1 if the flowgraph lacks what it needs."""
+    from gnuradio.grc.core.utils import epy_block_io
+
+    with open(path) as f:
+        fg = yaml.safe_load(f)
+    blocks = fg.setdefault("blocks", [])
+    names = {b["name"] for b in blocks}
+
+    def find(what, test):
+        found = [b for b in blocks if test(b) and b.get("states", {}).get("state") != "disabled"]
+        if len(found) != 1:
+            print(f"{path}: need exactly one enabled {what}, found {len(found)}")
+            return None
+        return found[0]
+
+    if any(_epy_name(b, epy_block_io) == "CW Decoder" for b in blocks):
+        print(f"{path}: already has a CW Decoder (use --update-code to refresh its code)")
+        return 0
+    ptt = find('"Icom CI-V PTT" block', lambda b: _epy_name(b, epy_block_io) == "Icom CI-V PTT")
+    router = find('"Console Router" block',
+                  lambda b: _epy_name(b, epy_block_io) == "Console Router")
+    audio_in = find("Audio Source", lambda b: b.get("id") == "audio_source")
+    if not (ptt and router and audio_in):
+        return 1
+    router_io = epy_block_io.extract(router["parameters"]["_source_code"])
+    if "rx_cw" not in [k for k, _, _ in router_io.sinks]:
+        print(f"{path}: the Console Router has no rx_cw input; run --update-code first")
+        return 1
+
+    src = open(os.path.join(ROOT, "cw_demod_epy.py")).read()
+    io = epy_block_io.extract(src)
+    name = "cw_decoder"
+    i = 0
+    while name in names:
+        name = f"cw_decoder_{i}"
+        i += 1
+    # below the lowest block, lined up with the Audio Source
+    ys = [b.get("states", {}).get("coordinate", [0, 0])[1] for b in blocks]
+    ax, ay = audio_in.get("states", {}).get("coordinate", [0, 0])
+    coord = (ax + 320, max(ys + [ay]) + 120)
+    pitch_coord = (coord[0] + 400, coord[1])
+    new = cw_rx_blocks_for(src, io, name, coord, pitch_coord,
+                           wpm="cw_wpm" if "cw_wpm" in names else "20",
+                           samp_rate="samp_rate" if "samp_rate" in names else "48000",
+                           with_pitch="cw_pitch" not in names)
+    blocks.extend(new)
+    fg.setdefault("connections", []).extend(
+        cw_rx_connections_for(name, audio_in["name"], ptt["name"], router["name"]))
+
+    shutil.copy2(path, path + ".bak")
+    with open(path, "w") as f:
+        yaml.safe_dump(fg, f, sort_keys=False, width=100)
+    added = ", ".join(b["name"] for b in new)
+    print(f"added {added}: {audio_in['name']} -> {name} -> {router['name']}.rx_cw, "
+          f"{ptt['name']}.status -> {name}")
+    print(f"wrote {path} (previous version in {path}.bak)")
+    return 0
+
 
 def main():
     ap = argparse.ArgumentParser(description=__doc__.split("\n\n")[0])
@@ -119,7 +217,12 @@ def main():
     ap.add_argument("--with-cw-rx", action="store_true",
                     help="also build the flowgraph's CW Decoder (CW is normally read on the "
                          "radio's CW DECODE screen)")
+    ap.add_argument("--add-cw-rx", nargs="?", const=os.path.join(ROOT, "ICOM_station_control.grc"),
+                    metavar="FILE.grc", help="add the CW Decoder to an existing .grc, keeping "
+                                             "your layout")
     args = ap.parse_args()
+    if args.add_cw_rx:
+        sys.exit(add_cw_rx(args.add_cw_rx))
     if args.update_code:
         sys.exit(update_code(args.update_code))
     build(args.with_cw_rx)
@@ -224,19 +327,11 @@ def build(with_cw_rx=False):
                       "arrive. Whole lines also go to the gr-webserver console."),
     ]
     # CW receive (--with-cw-rx): the radio's own CW DECODE screen is used instead
-    cw_rx_blocks = [
-        block("cw_pitch", "variable", (780, 12), value=600,
-              comment="Radio CW Pitch (FUNCTION > CW pitch knob, or MENU); the CW decoder "
-                      "follows tones within 150 Hz of it"),
-        block("cw_decoder", "epy_block", (420, 1180), _source_code=cwdec_src,
-              samp_rate="samp_rate", pitch_hz="cw_pitch", afc_hz=150.0, wpm="cw_wpm",
-              squelch=6.5, line_width=64, holdoff_s=0.5, lib_dir="''"),
-    ]
+    cw_rx_blocks = cw_rx_blocks_for(cwdec_src, cwdec_io, "cw_decoder", (420, 1180), (780, 12))
     next(b for b in blocks if b["name"] == "icom_ptt")["states"]["_io_cache"] = repr(tuple(io))
     next(b for b in blocks if b["name"] == "rtty_mod")["states"]["_io_cache"] = repr(tuple(rtty_io))
     next(b for b in blocks if b["name"] == "console")["states"]["_io_cache"] = repr(tuple(router_io))
     next(b for b in rx_blocks if b["name"] == "rtty_demod")["states"]["_io_cache"] = repr(tuple(demod_io))
-    next(b for b in cw_rx_blocks if b["name"] == "cw_decoder")["states"]["_io_cache"] = repr(tuple(cwdec_io))
     rx_connections = [
         ["rtty_demod", "text", "console", "rx_rtty"],
         ["rtty_demod", "preview", "rx_preview", "val"],
@@ -245,11 +340,7 @@ def build(with_cw_rx=False):
         ["audio_in", "0", "rx_decim", "0"],
         ["rx_decim", "0", "rx_waterfall", "0"],
     ]
-    cw_rx_connections = [
-        ["cw_decoder", "text", "console", "rx_cw"],
-        ["icom_ptt", "status", "cw_decoder", "status"],
-        ["audio_in", "0", "cw_decoder", "0"],
-    ]
+    cw_rx_connections = cw_rx_connections_for("cw_decoder", "audio_in", "icom_ptt", "console")
 
     fg = {
         "options": {
