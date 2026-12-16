@@ -114,7 +114,10 @@ The flowgraph block **CW Decoder** decodes the radio's USB audio in CW mode and 
 2.  Close the flowgraph.
 3.  Change directory to the one containing JS8Call's AppImage
 4.  Start JS8Call with Qt's PulseAudio backend (PipeWire provides it):
-        QT_AUDIO_BACKEND=pulseaudio ./JS8Call-v3.0.3-x86_64.AppImage
+
+    ```
+    QT_AUDIO_BACKEND=pulseaudio ./JS8Call-v3.0.3-x86_64.AppImage
+    ```
 
     In its settings choose rig **Icom IC-7300MK2**, PTT **CAT**, mode **Data/Pkt**, Split Operation **Fake It** (Hamlib can't read the IC-7300's VFO: "rig_get_vfo: no get_vfo"), **Tx delay 0.5 s**, and the radio's codec ("USB Audio Device") for audio in and out.
 5.  Quit JS8Call fully before starting the flowgraph again by clicking on File -\> Exit.
