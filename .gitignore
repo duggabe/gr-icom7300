@@ -6,3 +6,4 @@ ICOM_station_control_*.py
 *.grc.bak
 # private Claude Code notes for this machine
 CLAUDE.local.md
+*.mediawiki
