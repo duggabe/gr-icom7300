@@ -48,6 +48,18 @@ class TestCwBlock(unittest.TestCase):
         lines = self.run_graph(keyed(text, 30))
         self.assertTrue(lines and "CQ DE N0CALL N0CALL" in lines[0], lines)
 
+    def test_squelch_can_change_while_running(self):
+        spec = importlib.util.spec_from_file_location("cwb", os.path.join(ROOT, "cw_demod_epy.py"))
+        mod = importlib.util.module_from_spec(spec)
+        spec.loader.exec_module(mod)
+        dec = mod.blk(samp_rate=FS, squelch=8.0, lib_dir=ROOT)
+        dec.squelch = 9.5                  # before start: used when the decoder is made
+        dec.start()
+        self.assertEqual(dec._dec.squelch, 9.5)
+        dec.squelch = 7.0                  # while running, as from the GRC slider
+        self.assertEqual(dec.squelch, 7.0)
+        self.assertEqual(dec._dec.squelch, 7.0)
+
     def test_paused_while_transmitting(self):
         text = "CQ CQ DE N0CALL N0CALL N0CALL PSE K TEST TEST TEST THE QUICK BROWN FOX"
         self.assertEqual(self.run_graph(keyed(text, 30), status="TX"), [])

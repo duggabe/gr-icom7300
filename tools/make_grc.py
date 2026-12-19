@@ -33,6 +33,8 @@ Station flowgraph:
     gr-webserver <- ZMQ PUB <- [Console Router] <- notices (PTT block, RTTY Mod)
     [Console Router] -> radio -> [Icom CI-V PTT]   (/cw: set up the radio's CW DECODE screen)
     Audio Source (radio USB codec) -> [RTTY Demod] -> text -> [Console Router] rx_rtty
+    Audio Source (radio USB codec) -> [CW Decoder] -> text -> [Console Router] rx_cw
+                                      (--with-cw-rx; ICOM_station_control.grc has it)
                                                     -> preview -> RTTY RX box (scrolling)
                                    -> Resampler /8 -> Waterfall (tuning, 0-3 kHz)
                                    -> [CW Decoder] -> text -> [Console Router] rx_cw
@@ -115,17 +117,29 @@ def update_code(path):
         print("nothing to update")
     return 0
 
+def cw_squelch_block(coord, gui_hint="3,1,1,1"):
+    """The on-screen CW squelch slider (default 8.0, which keeps band noise from printing)."""
+    return block("cw_squelch", "variable_qtgui_range", coord, label="CW squelch",
+                 rangeType="float", start=4, stop=15, step=0.5, value=8.0,
+                 widget="counter_slider", gui_hint=gui_hint,
+                 comment="CW Decoder squelch: raise it if noise prints, lower it "
+                         "if weak signals are missed")
+
+
 def cw_rx_blocks_for(src, io, name, coord, pitch_coord, wpm="cw_wpm", samp_rate="samp_rate",
-                     with_pitch=True):
-    """The CW Decoder block (and its cw_pitch variable) as used by --with-cw-rx."""
+                     with_pitch=True, with_squelch=True, squelch_hint="3,1,1,1"):
+    """The CW Decoder block (and its cw_pitch variable and cw_squelch slider) as used by
+    --with-cw-rx."""
     blocks = []
     if with_pitch:
         blocks.append(block("cw_pitch", "variable", pitch_coord, value=600,
                             comment="Radio CW Pitch (FUNCTION > CW pitch knob, or MENU); the "
                                     "CW decoder follows tones within 150 Hz of it"))
+    if with_squelch:
+        blocks.append(cw_squelch_block((pitch_coord[0], pitch_coord[1] + 100), squelch_hint))
     dec = block(name, "epy_block", coord, _source_code=src,
                 samp_rate=samp_rate, pitch_hz="cw_pitch", afc_hz=150.0, wpm=wpm,
-                squelch=6.5, line_width=64, holdoff_s=0.5, lib_dir="''")
+                squelch="cw_squelch", line_width=64, holdoff_s=0.5, lib_dir="''")
     dec["states"]["_io_cache"] = repr(tuple(io))
     blocks.append(dec)
     return blocks
@@ -137,6 +151,24 @@ def cw_rx_connections_for(decoder, audio_in, ptt, router):
         [ptt, "status", decoder, "status"],
         [audio_in, "0", decoder, "0"],
     ]
+
+
+def _gui_cell_free(blocks, row, col):
+    """True if no enabled block's gui_hint ("[tab@n:]row,col[,rowspan,colspan]") covers
+    the cell. An empty hint means the widget is added below the grid, so it's ignored."""
+    for b in blocks:
+        if b.get("states", {}).get("state") == "disabled":
+            continue
+        hint = str(b.get("parameters", {}).get("gui_hint", "")).split(":")[-1]
+        try:
+            n = [int(float(v)) for v in hint.split(",")]
+        except ValueError:
+            continue
+        if len(n) == 2:
+            n += [1, 1]
+        if len(n) == 4 and n[0] <= row < n[0] + n[2] and n[1] <= col < n[1] + n[3]:
+            return False
+    return True
 
 
 def _epy_name(b, epy_block_io):
@@ -166,8 +198,23 @@ def add_cw_rx(path):
             return None
         return found[0]
 
-    if any(_epy_name(b, epy_block_io) == "CW Decoder" for b in blocks):
-        print(f"{path}: already has a CW Decoder (use --update-code to refresh its code)")
+    decoders = [b for b in blocks if _epy_name(b, epy_block_io) == "CW Decoder"]
+    if decoders:
+        dec = decoders[0]
+        if "cw_squelch" in names or len(decoders) != 1:
+            print(f"{path}: already has a CW Decoder (use --update-code to refresh its code)")
+            return 0
+        # added by an older --add-cw-rx: give it the squelch slider
+        x, y = dec.get("states", {}).get("coordinate", [0, 0])
+        blocks.append(cw_squelch_block(
+            (x + 400, y + 100), "3,1,1,1" if _gui_cell_free(blocks, 3, 1) else ""))
+        dec["parameters"]["squelch"] = "cw_squelch"
+        shutil.copy2(path, path + ".bak")
+        with open(path, "w") as f:
+            yaml.safe_dump(fg, f, sort_keys=False, width=100)
+        print(f"added cw_squelch -> {dec['name']}.squelch "
+              "(run --update-code too, so the decoder can follow the slider)")
+        print(f"wrote {path} (previous version in {path}.bak)")
         return 0
     ptt = find('"Icom CI-V PTT" block', lambda b: _epy_name(b, epy_block_io) == "Icom CI-V PTT")
     router = find('"Console Router" block',
@@ -195,7 +242,9 @@ def add_cw_rx(path):
     new = cw_rx_blocks_for(src, io, name, coord, pitch_coord,
                            wpm="cw_wpm" if "cw_wpm" in names else "20",
                            samp_rate="samp_rate" if "samp_rate" in names else "48000",
-                           with_pitch="cw_pitch" not in names)
+                           with_pitch="cw_pitch" not in names,
+                           with_squelch="cw_squelch" not in names,
+                           squelch_hint="3,1,1,1" if _gui_cell_free(blocks, 3, 1) else "")
     blocks.extend(new)
     fg.setdefault("connections", []).extend(
         cw_rx_connections_for(name, audio_in["name"], ptt["name"], router["name"]))

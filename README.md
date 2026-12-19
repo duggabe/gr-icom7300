@@ -1,6 +1,6 @@
 # gr-icom7300
 
-The `ICOM_station_control` flowgraph handles CW, RTTY, and SSB, and coordinates with JS8Call. It uses a single USB cable for CI-V control and USB audio. All settings are the same in all modes. The flowgraph handles CW transmission, RTTY transmit and receive, mode control, and filter selection. CW receive is provided by the ICOM.
+The `ICOM_station_control` flowgraph handles CW, RTTY, and SSB, and coordinates with JS8Call. It uses a single USB cable for CI-V control and USB audio. All settings are the same in all modes. The flowgraph handles CW transmission, RTTY transmit and receive, mode control, and filter selection. CW is decoded twice at the same time: by the radio, on its CW DECODE screen, and by the flowgraph's software decoder, on the gr-webserver console.
 
 Although the current program is tied to an ICOM-7300MK2, it uses values from Hamlib and should be easy to convert to another radio. JS8Call allows selection of rigs from Hamlib directly.
 
@@ -45,7 +45,7 @@ Once gr-webserver is started, a new browser tab (or page) will open. The followi
 | `/stop` or an empty line | abort the CW or RTTY transmission in progress |
 | `/help` | list the commands |
 
-In CW or RTTY modes, entered (outgoing) text is shown in the scrolling message area preceded by a "\>". Received RTTY lines appear in the scrolling message area preceded by a "\<". A received line appears when it ends, reaches 64 characters, or after 2 seconds without new characters. gr-webserver keeps the last 20 lines. Its one-byte length field limits a line to 255 ASCII characters. CW is shown on the radio's CW DECODE screen. The router's own messages start with `*`: errors from the PTT block, radio setup notices, and RTTY notices such as skipped characters.
+In CW or RTTY modes, entered (outgoing) text is shown in the scrolling message area preceded by a "\>". Received RTTY lines appear in the scrolling message area preceded by a "\<". A received line appears when it ends, reaches 64 characters, or after 2 seconds without new characters. gr-webserver keeps the last 20 lines. Its one-byte length field limits a line to 255 ASCII characters. Received CW lines from the flowgraph's software decoder appear the same way, while the radio shows its own decode on its CW DECODE screen (see "CW receive"). The router's own messages start with `*`: errors from the PTT block, radio setup notices, and RTTY notices such as skipped characters.
 
 Radio state changes (`TX`, `TX (CW keyer)`, `RX`) are sent as `TRACE: TX` etc. gr-webserver shows those lines on its `/trace` page (localhost:50250/trace) with a timestamp, not on the console. The /trace page is in chronological order but does not auto refresh. The user must do a manual refresh to update the page.
 
@@ -86,6 +86,8 @@ Block **RTTY Demod** decodes the radio's USB audio (an Audio Source on the same 
 
 ### CW receive
 
+Two decoders work on the same signal at the same time: the radio's, on its CW DECODE screen, and the flowgraph's software decoder, on the gr-webserver console. The radio shows each character as it arrives; the console shows whole lines (when a line reaches 64 characters, or after 2 seconds without new characters). Read whichever suits you. On the air, both copied well up to about 30 WPM; above that, poorly spaced hand-sent code defeats both.
+
 #### The radio's own CW decoder
 
 The IC-7300MK2 has a built-in CW DECODE screen (Advanced manual, p. 2-12). It can't be opened over CI-V, and its decoded text can't be read back, so `/cw` prepares the radio. Then the radio's screen is opened by hand:
@@ -95,13 +97,13 @@ The IC-7300MK2 has a built-in CW DECODE screen (Advanced manual, p. 2-12). It ca
     - sets "CW \[KEYER/DECODE\] Key" in the MENU screen's own settings (MENU SET; CI-V item 0264) to `DECODE`, so touching \[KEYER/DECODE\] opens the CW DECODE screen directly instead of the Select screen. The console then shows `* Radio: CW mode, FIL3. Touch MENU, then KEYER/DECODE, ...`.
 2.  On the radio, touch MENU › KEYER/DECODE. Decoded text appears on the radio's display. Its ADJ keys set threshold, filter (AUTO follows the strongest signal) and speed.
 
-#### Optional Software Decoder
+#### The flowgraph's software decoder
 
-The flowgraph block **CW Decoder** decodes the radio's USB audio in CW mode and sends each received line to the console (console mode CW, `/cw`). It isn't in the station flowgraph. To add it to yours, keeping your layout: close the flowgraph in GRC, run `python3 tools/make_grc.py --add-cw-rx` (or `--add-cw-rx my_flowgraph.grc`), then reopen it. This adds the **CW Decoder** block and a `cw_pitch` variable, and connects the Audio Source, the Icom CI-V PTT status and the Console Router's `rx_cw` input. Running it again changes nothing. `python3 tools/make_grc.py --with-cw-rx` builds a new flowgraph that includes it, but it overwrites `ICOM_station_control.grc`.
+The flowgraph block **CW Decoder** decodes the radio's USB audio and sends each received line to the gr-webserver console while the console is in CW mode (`/cw`, the default). It doesn't affect the radio's CW DECODE screen; both work at once. It is part of the station flowgraph. To add it to another flowgraph, keeping its layout: close the flowgraph in GRC, run `python3 tools/make_grc.py --add-cw-rx` (or `--add-cw-rx my_flowgraph.grc`), then reopen it. This adds the **CW Decoder** block, a `cw_pitch` variable and a **CW squelch** slider, and connects the Audio Source, the Icom CI-V PTT status and the Console Router's `rx_cw` input. Running it again changes nothing, except that a decoder added by an earlier version gets the squelch slider (then run `--update-code` too). To build a flowgraph from scratch, `python3 tools/make_grc.py --with-cw-rx` includes it (without the option, it's left out); either way it overwrites `ICOM_station_control.grc`.
 
 - Radio: CW mode, USB AF/IF Output as for RTTY receive. Set the flowgraph's `cw_pitch` variable to the radio's CW Pitch (600 Hz default); AFC follows the strongest tone within 150 Hz of it, so zero-beating isn't critical.
 - Speed: starts from the CW WPM slider and adapts to the sender (5–60 WPM) by sorting recent marks into dots and dashes. The first character or two can be wrong while it locks on. Letter and word gaps are learned from the sender, so Farnsworth spacing works.
-- Squelch (`squelch`, default 6.5): over the last 2 s, the ratio of the key-down envelope (99th percentile) to the gap envelope (20th) must exceed it. Noise alone gives 3.8–5.8, so band noise prints nothing; 20 ms of signal raises it, so a new transmission's first element is caught.
+- Squelch (**CW squelch** slider, default 8.0; it can be changed while the flowgraph runs): over the last 2 s, the ratio of the key-down envelope (99th percentile) to the gap envelope (20th) must exceed it. Steady noise gives 3.8–5.8, but real band noise (static crashes, fading) goes higher; on the air, 8.0 cut down the noise printed. Raise it if noise prints, lower it if weak signals are missed. 20 ms of signal raises the ratio, so a new transmission's first element is caught.
 - Prosigns print as `<AR>`, `<SK>`, `<KN>`, `<BK>`, `<HH>`; unknown patterns as `*`.
 - Decoding pauses while the radio transmits. Speed and levels are kept, so the other station's reply decodes from its first character.
 - In tests: clean copy at 13–50 WPM, ±130 Hz off pitch, 15% timing jitter, 6 dB fades, and about 4 dB SNR (500 Hz bandwidth); runs about 60× faster than real time.
@@ -143,9 +145,9 @@ Levels:
 | `rtty_mod_epy.py` | Source of the RTTY AFSK Mod Embedded Python Block (float audio out). |
 | `rtty_demod_epy.py` | Source of the RTTY Demod Embedded Python Block (float audio in, text lines and a scrolling preview out). |
 | `cw_rx.py` | CW decoder: tone filter with AFC, keying detector with squelch, adaptive speed, Morse table. No GNU Radio dependency. |
-| `cw_demod_epy.py` | Source of the CW Decoder Embedded Python Block (float audio in, text lines out). Not in the station flowgraph; see "Optional Software Decoder". |
+| `cw_demod_epy.py` | Source of the CW Decoder Embedded Python Block (float audio in, text lines out); see "CW receive". |
 | `console_router_epy.py` | Source of the Console Router Embedded Python Block: connects the gr-webserver browser console to CW and RTTY and shows radio status there. |
-| `ICOM_station_control.grc` | Station flowgraph: PTT button, WPM and USB MOD Level sliders, status, gr-webserver console for CW and RTTY text, test tone + RTTY → Mute → radio USB audio; radio USB audio → RTTY Demod → console and a scrolling RTTY RX preview, plus a tuning waterfall and RX Reverse checkbox. CW is read on the radio's own CW DECODE screen. |
+| `ICOM_station_control.grc` | Station flowgraph: PTT button, WPM, USB MOD Level and CW squelch sliders, status, gr-webserver console for CW and RTTY text, test tone + RTTY → Mute → radio USB audio; radio USB audio → RTTY Demod → console and a scrolling RTTY RX preview, plus a tuning waterfall and RX Reverse checkbox; radio USB audio → CW Decoder → console, while the radio's own CW DECODE screen decodes at the same time. |
 | `tools/make_grc.py` | Builds `ICOM_station_control.grc` from scratch (overwrites it; `--with-cw-rx` adds the CW Decoder). With `--update-code [FILE.grc]` it copies the current block code into an existing flowgraph; with `--add-cw-rx [FILE.grc]` it adds the CW Decoder to one. Both keep your GRC edits. See "Changing the flowgraph". |
 | `tests/` | Tests against a simulated radio, including a pty-based GNU Radio end-to-end test. |
 
@@ -169,7 +171,7 @@ Levels:
 
 Verified on an IC-7300MK2 (2026-11-10): CI-V address `B6` on port `-if00`; `-if02` does not answer CI-V; echo back off; audio codec is C-Media `CARD=Device`; ID and PTT status reads work; CI-V PTT keys and unkeys with confirmed TX/RX; the CW keyer (CW mode, semi break-in, speed) sends cleanly, and text over 30 characters sent as back-to-back chunks has no gap. USB MOD Level is SET-menu item `1A 05 0081` on the MK2 (level 0–255, radio shows floor(level×100/255) %); read and write verified. The flowgraph's TX audio reaches the radio and the USB MOD Level slider changes ALC while transmitting. Sidetone: SET \> CW-KEY Set, items `0218` (level) and `0219` (limit to AF gain).
 
-RTTY: the modulator keys the radio, sends, and unkeys automatically (verified on the radio). gr-webserver console (2026-11-11): RTTY and CW typed in the browser console were sent, and the radio unkeyed afterwards. 2026-11-13: RTTY receive decoded live contest stations to clear text on the console, and the RTTY RX preview box scrolled with them; `/rtty` switched the radio to LSB-D; `/stop` aborted an RTTY transmission (into a dummy load, 2 W); TX/RX state changes appeared on gr-webserver's /trace page. A separate receiver (an RTL-SDR RTTY flowgraph on another computer) decoded our transmitted RTTY correctly over the air (into a dummy load, 2 W). 2026-12-13: `/usb` set the radio to USB, DATA off, FIL2 at 2.4 kHz with Twin PBT centred; `/js8` set USB-D, FIL1 with Twin PBT centred, and JS8Call (run after closing the flowgraph) completed a QSO on 20 m; the USB MOD Level slider at -1 left the radio's level unchanged.
+RTTY: the modulator keys the radio, sends, and unkeys automatically (verified on the radio). gr-webserver console (2026-11-11): RTTY and CW typed in the browser console were sent, and the radio unkeyed afterwards. 2026-11-13: RTTY receive decoded live contest stations to clear text on the console, and the RTTY RX preview box scrolled with them; `/rtty` switched the radio to LSB-D; `/stop` aborted an RTTY transmission (into a dummy load, 2 W); TX/RX state changes appeared on gr-webserver's /trace page. A separate receiver (an RTL-SDR RTTY flowgraph on another computer) decoded our transmitted RTTY correctly over the air (into a dummy load, 2 W). 2026-12-13: `/usb` set the radio to USB, DATA off, FIL2 at 2.4 kHz with Twin PBT centred; `/js8` set USB-D, FIL1 with Twin PBT centred, and JS8Call (run after closing the flowgraph) completed a QSO on 20 m; the USB MOD Level slider at -1 left the radio's level unchanged. 2026-12-19: with the CW Decoder added to the station flowgraph, it and the radio's CW DECODE screen decoded the same stations at the same time, both well up to about 30 WPM; raising the CW squelch to 8.0 cut down the noise printed on the console.
 
 ## Changing the flowgraph
 
@@ -180,6 +182,6 @@ Once you edit the flowgraph in GRC, the saved `.grc` is the master copy. Don't r
 | The flowgraph in GRC | Save in GRC. Nothing else. |
 | `icom_civ.py`, `civ_controller.py`, `rtty.py` | Nothing. They are imported at run time. |
 | `icom_ptt_epy.py`, `rtty_mod_epy.py`, `rtty_demod_epy.py`, `console_router_epy.py` or `cw_demod_epy.py` | Close the flowgraph in GRC, run `python3 tools/make_grc.py --update-code` (or `--update-code my_flowgraph.grc`), reopen in GRC. |
-| You want the software CW Decoder | Close the flowgraph in GRC, run `python3 tools/make_grc.py --add-cw-rx` (or `--add-cw-rx my_flowgraph.grc`), reopen in GRC. |
+| You want the software CW Decoder in another flowgraph | Close the flowgraph in GRC, run `python3 tools/make_grc.py --add-cw-rx` (or `--add-cw-rx my_flowgraph.grc`), reopen in GRC. |
 
 `--update-code` and `--add-cw-rx` find the blocks by their code ("Icom CI-V PTT", "RTTY AFSK Mod", "Console Router", ...), so renamed blocks and copies in other flowgraphs work too. Parameter values set in GRC are kept; the previous file is saved as `FILE.grc.bak`. Commit the `.grc` before running either, so `git checkout ICOM_station_control.grc` can undo anything.

@@ -28,7 +28,8 @@ class blk(gr.sync_block):
     pitch_hz: radio CW Pitch
     afc_hz: follow the strongest tone within this distance of pitch_hz (0 = off)
     wpm: starting speed guess (the decoder adapts to the sender)
-    squelch: signal presence threshold (noise alone gives 3.8-5.8; default 6.5)
+    squelch: signal presence threshold (noise alone gives 3.8-5.8; default 6.5); can be
+        changed while running (e.g. from a slider): higher prints less noise
     line_width: wrap received text at this many characters
     holdoff_s: keep decoding paused this long after the radio returns to RX
     """
@@ -60,6 +61,18 @@ class blk(gr.sync_block):
             self._dec = cw_rx.CwDecoder(c['samp_rate'], c['pitch'], c['afc'], c['wpm'], c['squelch'])
             self._lines = rtty.LineAssembler(c['width'])
         return True
+
+    @property
+    def squelch(self):
+        return self._cfg['squelch']
+
+    @squelch.setter
+    def squelch(self, value):
+        # a property with a setter makes GRC call this when a squelch slider moves
+        with self._lock:
+            self._cfg['squelch'] = float(value)
+            if self._dec is not None:
+                self._dec.squelch = float(value)
 
     def _handle_status(self, msg):
         v = pmt.to_python(msg)

@@ -45,7 +45,7 @@ class TestAddCwRx(unittest.TestCase):
         fg = self.before
         fg["blocks"] = [b for b in fg["blocks"]
                         if make_grc._epy_name(b, epy_block_io) != "CW Decoder"
-                        and b["name"] != "cw_pitch"]
+                        and b["name"] not in ("cw_pitch", "cw_squelch")]
         fg["connections"] = [c for c in fg["connections"] if "cw_decoder" not in (c[0], c[2])]
         with open(self.path, "w") as f:
             yaml.safe_dump(fg, f, sort_keys=False)
@@ -62,6 +62,12 @@ class TestAddCwRx(unittest.TestCase):
         self.assertEqual(dec[0]["parameters"]["pitch_hz"], "cw_pitch")
         self.assertEqual(dec[0]["parameters"]["wpm"], "cw_wpm")
         self.assertIn("cw_pitch", [b["name"] for b in fg["blocks"]])
+        self.assertEqual(dec[0]["parameters"]["squelch"], "cw_squelch")
+        sq = [b for b in fg["blocks"] if b["name"] == "cw_squelch"]
+        self.assertEqual(len(sq), 1)
+        self.assertEqual(sq[0]["id"], "variable_qtgui_range")
+        self.assertEqual(sq[0]["parameters"]["value"], "8.0")
+        self.assertEqual(sq[0]["parameters"]["gui_hint"], "3,1,1,1")   # free in this layout
         self.assertEqual(fg["connections"][:len(before["connections"])], before["connections"])
         self.assertEqual(fg["connections"][len(before["connections"]):], [
             [name, "text", "console", "rx_cw"],
@@ -80,6 +86,38 @@ class TestAddCwRx(unittest.TestCase):
         self.assertIn("already has a CW Decoder", out)
         with open(self.path) as f:
             self.assertEqual(f.read(), once)
+
+    def test_older_decoder_gets_the_squelch_slider(self):
+        # a flowgraph from the earlier --add-cw-rx: decoder with a fixed squelch, no slider
+        self.without_cw_decoder()
+        self.run_add()
+        with open(self.path) as f:
+            fg = yaml.safe_load(f)
+        fg["blocks"] = [b for b in fg["blocks"] if b["name"] != "cw_squelch"]
+        dec = [b for b in fg["blocks"] if make_grc._epy_name(b, epy_block_io) == "CW Decoder"]
+        dec[0]["parameters"]["squelch"] = "6.5"
+        with open(self.path, "w") as f:
+            yaml.safe_dump(fg, f, sort_keys=False)
+        rc, after, out = self.run_add()
+        self.assertEqual(rc, 0)
+        self.assertIn("added cw_squelch", out)
+        name = [b for b in fg["blocks"]
+                if make_grc._epy_name(b, epy_block_io) == "CW Decoder"][0]["name"]
+        self.assertEqual([b for b in after["blocks"][:-1] if b["name"] != name],
+                         [b for b in fg["blocks"] if b["name"] != name])
+        self.assertEqual(len(after["blocks"]), len(fg["blocks"]) + 1)
+        self.assertEqual(after["blocks"][-1]["name"], "cw_squelch")
+        dec = [b for b in after["blocks"] if make_grc._epy_name(b, epy_block_io) == "CW Decoder"]
+        self.assertEqual(dec[0]["parameters"]["squelch"], "cw_squelch")
+        self.assertEqual(after["connections"], fg["connections"])
+
+    def test_gui_cell_free(self):
+        blocks = [{"parameters": {"gui_hint": "4,0,1,2"}}, {"parameters": {"gui_hint": "tab@0:1,1"}},
+                  {"parameters": {"gui_hint": ""}},
+                  {"parameters": {"gui_hint": "3,1"}, "states": {"state": "disabled"}}]
+        self.assertFalse(make_grc._gui_cell_free(blocks, 4, 1))
+        self.assertFalse(make_grc._gui_cell_free(blocks, 1, 1))
+        self.assertTrue(make_grc._gui_cell_free(blocks, 3, 1))
 
     def test_missing_router_is_an_error(self):
         fg = self.without_cw_decoder()
