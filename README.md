@@ -17,16 +17,46 @@ The following settings are made in MENU › SET › Connectors:
 
 ## Host setup
 
-    sudo usermod -aG dialout $USER     # then log out/in
+### Software
+
+On Ubuntu 24.04, Linux Mint 22 or Debian 12 and later:
+
+    sudo apt install gnuradio python3-serial python3-yaml git
+    git clone https://github.com/duggabe/gr-icom7300.git
+    cd gr-icom7300
+    grcc -o . ICOM_station_control.grc     # makes ICOM_station_control.py (not in the repo)
+
+GNU Radio 3.10 includes the Qt GUI and ZeroMQ blocks the flowgraph uses. `python3-serial` (pyserial) opens the CI-V port; `python3-yaml` is used by `tools/make_grc.py`. Run `grcc` again after any change to the `.grc`, or open the flowgraph in GRC and press F6, which also regenerates it. The text console, gr-webserver, is installed separately (see "Text console").
+
+### Serial port
+
+    sudo usermod -aG dialout $USER     # then log out and back in
     ls -l /dev/serial/by-id/           # MK2: two ports; CI-V is ...IC-7300MK2_<serial>-if00 (ttyACM)
-    aplay -L | grep CARD=Device        # MK2 codec: C-Media "USB Audio Device" -> plughw:CARD=Device,DEV=0
-    amixer -c 2 set Speaker 100%       # codec playback at 0 dB; set drive with USB MOD Level instead
-    amixer -c 2 cset name='Mic Capture Volume' 12     # codec capture at 0 dB (default +23 dB clips)
-    amixer -c 2 cset name='Auto Gain Control' off     # codec capture AGC pumps between CW elements
+
+The flowgraph finds the `-if00` port by name at run time, whatever the radio's serial number. You can also give the radio's ports and the codec fixed permissions with a udev rule matching their USB IDs (`lsusb`), instead of using `dialout`.
+
+### Audio codec
+
+    aplay -L | grep CARD=Device                          # MK2 codec: C-Media "USB Audio Device" -> plughw:CARD=Device,DEV=0
+    amixer -c Device set Speaker 100%                    # playback at 0 dB; set drive with USB MOD Level instead
+    amixer -c Device cset name='Mic Capture Volume' 12   # capture at 0 dB (default +23 dB clips)
+    amixer -c Device cset name='Auto Gain Control' off   # capture AGC pumps between CW elements
+
+`-c Device` finds the codec by name; its card number can change between boots and USB ports.
 
 The codec's capture defaulted to +23 dB with its AGC on. With the radio's USB AF Output Level at 50%, that clipped 31% of the samples at S5 band noise, so the keying of an S9 CW signal was flattened and the decoders printed nothing. At 0 dB with AGC off, the same signal peaks at about 0.13 of full scale with no clipping. Adjust the level with the radio's AF Output Level rather than the codec gain.
 
-The codec's ALSA **Speaker** control (radio TX audio) defaulted to 38% (-23 dB), too low to reach ALC even at 100% USB MOD Level. The card number may change between boots or USB ports (`aplay -l`). Only one program can open the codec at a time, so close any earlier flowgraph run before starting another.
+The codec's ALSA **Speaker** control (radio TX audio) defaulted to 38% (−23 dB), too low to reach ALC even at 100% USB MOD Level.
+
+**PipeWire.** On current desktops, PipeWire's session manager (WirePlumber) restores its own saved volumes at boot and whenever a program opens the codec, which can undo the `amixer` settings. Check them with `amixer -c Device` after a reboot, and after running JS8Call. To make the capture level stick, set it through PipeWire as well: in `wpctl status`, find the line *USB Audio Device Mono* under **Sources**; the number before it is the ID (59 on the author's PC; it can differ, and can change after a reboot). Then run `wpctl set-volume <id> 0.42`, which is 0 dB. WirePlumber remembers it.
+
+**"Device or resource busy".** Only one program can open the codec at a time. If the flowgraph can't open it, look for:
+
+- an earlier flowgraph run that's still open;
+- JS8Call, or another program using sound through PipeWire;
+- the desktop's Sound settings with its input level meter showing.
+
+Don't make the codec the system's default sound output or input, or system sounds or recording programs may take it.
 
 ## Operation
 
@@ -126,13 +156,25 @@ The flowgraph block **CW Decoder** decodes the radio's USB audio and sends each 
 
 Levels:
 
-- JS8Call goes through PipeWire; the flowgraph opens `plughw:CARD=Device` directly, so PipeWire's volume for the codec output affects JS8Call only. Leave the codec capture at 0 dB (Host setup); in PipeWire that is 0.42 on "USB Audio Device Mono".
-- Receive: aim for about 30 dB on JS8Call's input meter on band noise; adjust with the radio's AF Output Level.
-- Transmit: the flowgraph sends at 0.3 of full scale (about -10.5 dB). Put the same -10.5 dB in PipeWire's volume for the codec output and leave JS8Call's **Pwr** at the top (0 dB); then the same USB MOD Level suits both. `wpctl status` lists the output ("USB Audio Device Digital Stereo"); `wpctl set-volume <id> 0.668` sets -10.5 dB (wpctl's scale is cubic). Don't use **Pwr** for the -10.5 dB: JS8Call applies it as a stream volume just after each transmission starts.
-- Tx delay: with the default 0.2 s, ALC jumps at every key-up, before the audio starts, and settles within about half a second. 0.5 s lets the radio settle first.
-- The flowgraph's USB MOD Level slider starts at -1, so it keeps the radio's level.
-- At low RF power the IC-7300's ALC meter reads several bars even with no audio, because the radio holds power down through the ALC; judge drive at higher power, into a dummy load.
-- Make the computer's own sound card PipeWire's default output, so desktop sounds don't go to the radio's TX audio or hold the codec busy.
+*Both directions*
+
+- JS8Call goes through PipeWire, while the flowgraph opens `plughw:CARD=Device` directly. PipeWire's volume for the codec therefore affects JS8Call only.
+- Leave the codec capture at 0 dB (see Host setup); in PipeWire that's 0.42 on "USB Audio Device Mono".
+- Keep the codec from being PipeWire's default output or input (see Host setup).
+
+*Receive*
+
+- Aim for about 30 dB on JS8Call's input meter on band noise.
+- Adjust it with the radio's AF Output Level (MENU › SET › Connectors › USB AF/IF Output › AF Output Level). The flowgraph's RTTY and CW decoders use the same setting. If JS8Call needs a very different level from the decoders, change it when you switch between them.
+
+*Transmit*
+
+- The flowgraph's RTTY audio and test tone are at 0.3 of full scale (about −10.5 dB). Give JS8Call the same level, so one USB MOD Level suits both:
+  - Set PipeWire's volume for the codec output to −10.5 dB. In `wpctl status`, find the line *USB Audio Device Digital Stereo* under **Sinks**; the number before it is the ID (58 on the author's PC; it can differ, and can change after a reboot). Then run `wpctl set-volume <id> 0.668`. wpctl's scale is cubic, and 0.668³ ≈ 0.3.
+  - Leave JS8Call's **Pwr** at the top (0 dB). Don't use **Pwr** for the −10.5 dB: JS8Call applies it as a stream volume just after each transmission starts.
+- **Tx delay 0.5 s.** With the default 0.2 s, ALC jumps at every key-up, before the audio starts. The radio settles within about half a second, so 0.5 s lets it settle first.
+- The flowgraph's USB MOD Level slider starts at −1, so starting the flowgraph keeps the level you set for JS8Call.
+- At low RF power the IC-7300's ALC meter reads several bars even with no audio, because the radio holds power down through the ALC. Judge drive at higher power, into a dummy load.
 
 ## Files
 

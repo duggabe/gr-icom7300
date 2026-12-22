@@ -41,6 +41,7 @@ class TestConsoleRouter(unittest.TestCase):
         spec = importlib.util.spec_from_file_location("router", os.path.join(ROOT, "console_router_epy.py"))
         mod = importlib.util.module_from_spec(spec)
         spec.loader.exec_module(mod)
+        self.mod = mod
         in_port, out_port = free_port(), free_port()
 
         self.ctx = zmq.Context()
@@ -129,15 +130,35 @@ class TestConsoleRouter(unittest.TestCase):
     def test_js8_mode(self):
         self.type("/js8")
         self.type("HELLO")                                   # not sent in JS8 mode
-        self.type("/rtty")
+        self.type("/rtty")                                   # before the radio confirms
         self.assertEqual(self.stored(self.radio), ["JS8", "LSB-D"])
         self.assertEqual(self.stored(self.cw), [])
         self.assertEqual(self.stored(self.rtty), [])
         time.sleep(0.6)
         lines = self.screen_lines()
-        for want in ("* Mode JS8", "* Close this flowgraph, then start JS8Call.",
-                     "* JS8 mode: text is not sent. Type /cw or /rtty.", "* Mode RTTY"):
+        for want in ("* Mode JS8", "* JS8 mode: text is not sent. Type /cw or /rtty.", "* Mode RTTY"):
             self.assertIn(want, lines)
+        self.assertNotIn("* Close this flowgraph, then start JS8Call.", lines)   # left JS8
+
+    def test_js8_close_comes_after_the_radio_confirms(self):
+        time.sleep(1.0)                                      # startup greeting first
+        self.type("/js8")
+        time.sleep(0.3)
+        self.assertNotIn("* Close this flowgraph, then start JS8Call.", self.screen_lines())
+        self.post("info", "Radio: USB-D mode, FIL1, Twin PBT centred.")
+        time.sleep(0.3)
+        lines = self.screen_lines()
+        self.assertEqual(lines[-2:], ["* Radio: USB-D mode, FIL1, Twin PBT centred.",
+                                      "* Close this flowgraph, then start JS8Call."])
+        time.sleep(0.2)
+        self.assertEqual(self.screen_lines().count("* Close this flowgraph, then start JS8Call."), 1)
+
+    def test_js8_close_shown_anyway_without_confirmation(self):
+        time.sleep(1.0)                                      # startup greeting first
+        self.mod.JS8_CLOSE_WAIT_S = 0.3                      # radio off: no "Radio: USB-D"
+        self.type("/js8")
+        time.sleep(0.6)
+        self.assertEqual(self.screen_lines()[-1], "* Close this flowgraph, then start JS8Call.")
 
     def test_received_text_follows_mode(self):
         self.post("rx_cw", "CW BEFORE")

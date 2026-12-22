@@ -325,27 +325,39 @@ blocks:
       \ radio back to USB for voice.\",\n        \"/js8: radio to USB-D FIL1 for JS8Call; then close this\
       \ flowgraph and start JS8Call.\",\n        \"/stop or empty line: abort.  /help: this list.\"]\n\
       QUIET_STATES = (\"LEAD\", \"TAIL\")     # brief PTT sequencing states, not worth showing\nTRACE\
-      \ = \"TRACE: \"                   # gr-webserver shows these lines on /trace, not the console\n\n\
-      \ndef _text(msg):\n    v = pmt.to_python(msg)\n    if isinstance(v, tuple) and len(v) == 2:\n  \
-      \      v = v[1]\n    if isinstance(v, (bytes, bytearray)):\n        v = bytes(v).decode(\"utf-8\"\
-      , \"replace\")\n    return v if isinstance(v, str) else str(v)\n\n\nclass blk(gr.basic_block):\n\
-      \    \"\"\"Routes gr-webserver console lines to CW or RTTY and shows radio status.\n\n    mode:\
-      \ 'CW', 'RTTY', 'USB' or 'JS8' at start (the radio is set up as /cw, /rtty, /usb or\n          /js8\
-      \ would); change it from the console with those commands.\n    \"\"\"\n\n    def __init__(self,\
-      \ mode='CW'):\n        gr.basic_block.__init__(self, name='Console Router', in_sig=None, out_sig=None)\n\
-      \        m = str(mode).upper()\n        self._mode = m if m in CONSOLE_MODES else MODES[0]\n   \
-      \     self._state = None\n        self._error = None\n        self._greet = threading.Timer(0, lambda:\
-      \ None)\n        self._switched = False          # /cw, /rtty, /usb or /js8 typed since start\n\
-      \        for port, handler in ((\"in\", self._handle_in), (\"status\", self._handle_status),\n \
-      \                             (\"info\", self._handle_info), (\"rx_rtty\", self._handle_rx_rtty),\n\
-      \                              (\"rx_cw\", self._handle_rx_cw)):\n            self.message_port_register_in(pmt.intern(port))\n\
+      \ = \"TRACE: \"                   # gr-webserver shows these lines on /trace, not the console\n\
+      JS8_CLOSE = \"Close this flowgraph, then start JS8Call.\"\nJS8_CLOSE_WAIT_S = 3.0              #\
+      \ show JS8_CLOSE anyway if the radio doesn't confirm /js8\n\n\ndef _text(msg):\n    v = pmt.to_python(msg)\n\
+      \    if isinstance(v, tuple) and len(v) == 2:\n        v = v[1]\n    if isinstance(v, (bytes, bytearray)):\n\
+      \        v = bytes(v).decode(\"utf-8\", \"replace\")\n    return v if isinstance(v, str) else str(v)\n\
+      \n\nclass blk(gr.basic_block):\n    \"\"\"Routes gr-webserver console lines to CW or RTTY and shows\
+      \ radio status.\n\n    mode: 'CW', 'RTTY', 'USB' or 'JS8' at start (the radio is set up as /cw,\
+      \ /rtty, /usb or\n          /js8 would); change it from the console with those commands.\n    \"\
+      \"\"\n\n    def __init__(self, mode='CW'):\n        gr.basic_block.__init__(self, name='Console\
+      \ Router', in_sig=None, out_sig=None)\n        m = str(mode).upper()\n        self._mode = m if\
+      \ m in CONSOLE_MODES else MODES[0]\n        self._state = None\n        self._error = None\n   \
+      \     self._greet = threading.Timer(0, lambda: None)\n        self._js8_lock = threading.Lock()\n\
+      \        self._js8_wait = None           # timer while /js8 waits for the radio's confirmation\n\
+      \        self._switched = False          # /cw, /rtty, /usb or /js8 typed since start\n        for\
+      \ port, handler in ((\"in\", self._handle_in), (\"status\", self._handle_status),\n            \
+      \                  (\"info\", self._handle_info), (\"rx_rtty\", self._handle_rx_rtty),\n       \
+      \                       (\"rx_cw\", self._handle_rx_cw)):\n            self.message_port_register_in(pmt.intern(port))\n\
       \            self.set_msg_handler(pmt.intern(port), handler)\n        for port in (\"display\",\
       \ \"cw\", \"rtty\", \"radio\"):\n            self.message_port_register_out(pmt.intern(port))\n\n\
       \    def start(self):\n        # delayed: ZMQ PUB drops messages until the console's SUB socket\
       \ has connected\n        self._switched = False\n        self._greet = threading.Timer(1.0, self._greeting,\
       \ (self._mode,))\n        self._greet.daemon = True\n        self._greet.start()\n        return\
-      \ True\n\n    def stop(self):\n        self._greet.cancel()\n        return True\n\n    def _greeting(self,\
-      \ mode):\n        self._note(f\"Mode {mode}. Type /help for commands.\")\n        if not self._switched:\n\
+      \ True\n\n    def stop(self):\n        self._greet.cancel()\n        self._js8_cancel()\n      \
+      \  return True\n\n    # /js8: \"close this flowgraph\" comes last, after the radio's USB-D confirmation\
+      \ (or\n    # after JS8_CLOSE_WAIT_S if none comes, e.g. the radio is off or the setup failed)\n\
+      \    def _js8_cancel(self):\n        with self._js8_lock:\n            if self._js8_wait is not\
+      \ None:\n                self._js8_wait.cancel()\n                self._js8_wait = None\n\n    def\
+      \ _js8_expect(self):\n        self._js8_cancel()\n        with self._js8_lock:\n            self._js8_wait\
+      \ = threading.Timer(JS8_CLOSE_WAIT_S, self._js8_close)\n            self._js8_wait.daemon = True\n\
+      \            self._js8_wait.start()\n\n    def _js8_close(self):\n        with self._js8_lock:\n\
+      \            if self._js8_wait is None:\n                return\n            self._js8_wait.cancel()\n\
+      \            self._js8_wait = None\n        self._note(JS8_CLOSE)\n\n    def _greeting(self, mode):\n\
+      \        self._note(f\"Mode {mode}. Type /help for commands.\")\n        if not self._switched:\n\
       \            self._setup_radio()\n\n    def _setup_radio(self):\n        cmd = {\"CW\": \"CW DECODE\"\
       , \"RTTY\": \"LSB-D\", \"USB\": \"USB\", \"JS8\": \"JS8\"}[self._mode]\n        self.message_port_pub(pmt.intern(\"\
       radio\"), pmt.intern(cmd))\n\n    def _show(self, line):\n        # gr-webserver shows one line\
@@ -356,22 +368,23 @@ blocks:
       \        self.message_port_pub(pmt.intern(mode.lower()), pmt.intern(text))\n\n    def _handle_in(self,\
       \ msg):\n        line = _text(msg).strip()\n        cmd = line.lower()\n        if cmd in (\"/rtty\"\
       , \"/cw\", \"/usb\", \"/js8\"):\n            self._mode = cmd[1:].upper()\n            self._switched\
-      \ = True\n            self._note(f\"Mode {self._mode}\")\n            self._setup_radio()\n    \
-      \        if self._mode == \"JS8\":\n                self._note(\"Close this flowgraph, then start\
-      \ JS8Call.\")\n        elif cmd in (\"\", \"/stop\"):\n            for m in MODES:\n           \
-      \     self._send(m, \"\")              # empty text = abort, in both blocks\n            self._note(\"\
-      Stop\")\n        elif cmd == \"/help\":\n            for h in HELP:\n                self._note(h)\n\
-      \        elif cmd.startswith(\"/\"):\n            self._note(f\"Unknown command {line}. Type /help.\"\
-      )\n        elif self._mode not in MODES:\n            self._note(f\"{self._mode} mode: text is not\
-      \ sent. Type /cw or /rtty.\")\n        else:\n            self._send(self._mode, line)\n\n    def\
-      \ _handle_status(self, msg):\n        state, _, err = _text(msg).partition(\" | \")\n        if\
-      \ err.startswith(\"ERROR: \"):\n            err = err[len(\"ERROR: \"):]\n        if err and err\
-      \ != self._error:\n            self._note(f\"ERROR: {err}\")\n        self._error = err or None\n\
-      \        if state != self._state and state not in QUIET_STATES:\n            self._trace(\"TX (CW\
-      \ keyer)\" if state == \"CW\" else state)\n            self._state = state\n\n    def _handle_info(self,\
-      \ msg):\n        self._note(_text(msg))\n\n    def _handle_rx_rtty(self, msg):\n        if self._mode\
-      \ == \"RTTY\":\n            self._show(_text(msg))\n\n    def _handle_rx_cw(self, msg):\n      \
-      \  if self._mode == \"CW\":\n            self._show(_text(msg))\n"
+      \ = True\n            self._note(f\"Mode {self._mode}\")\n            if self._mode == \"JS8\":\n\
+      \                self._js8_expect()\n            else:\n                self._js8_cancel()\n   \
+      \         self._setup_radio()\n        elif cmd in (\"\", \"/stop\"):\n            for m in MODES:\n\
+      \                self._send(m, \"\")              # empty text = abort, in both blocks\n       \
+      \     self._note(\"Stop\")\n        elif cmd == \"/help\":\n            for h in HELP:\n       \
+      \         self._note(h)\n        elif cmd.startswith(\"/\"):\n            self._note(f\"Unknown\
+      \ command {line}. Type /help.\")\n        elif self._mode not in MODES:\n            self._note(f\"\
+      {self._mode} mode: text is not sent. Type /cw or /rtty.\")\n        else:\n            self._send(self._mode,\
+      \ line)\n\n    def _handle_status(self, msg):\n        state, _, err = _text(msg).partition(\" |\
+      \ \")\n        if err.startswith(\"ERROR: \"):\n            err = err[len(\"ERROR: \"):]\n     \
+      \   if err and err != self._error:\n            self._note(f\"ERROR: {err}\")\n        self._error\
+      \ = err or None\n        if state != self._state and state not in QUIET_STATES:\n            self._trace(\"\
+      TX (CW keyer)\" if state == \"CW\" else state)\n            self._state = state\n\n    def _handle_info(self,\
+      \ msg):\n        text = _text(msg)\n        self._note(text)\n        if text.startswith(\"Radio:\
+      \ USB-D\"):\n            self._js8_close()           # does nothing unless /js8 is waiting\n\n \
+      \   def _handle_rx_rtty(self, msg):\n        if self._mode == \"RTTY\":\n            self._show(_text(msg))\n\
+      \n    def _handle_rx_cw(self, msg):\n        if self._mode == \"CW\":\n            self._show(_text(msg))\n"
     affinity: ''
     alias: ''
     comment: ''

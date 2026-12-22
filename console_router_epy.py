@@ -45,6 +45,8 @@ HELP = ["Type a line and press Enter to send it in the current mode.",
         "/stop or empty line: abort.  /help: this list."]
 QUIET_STATES = ("LEAD", "TAIL")     # brief PTT sequencing states, not worth showing
 TRACE = "TRACE: "                   # gr-webserver shows these lines on /trace, not the console
+JS8_CLOSE = "Close this flowgraph, then start JS8Call."
+JS8_CLOSE_WAIT_S = 3.0              # show JS8_CLOSE anyway if the radio doesn't confirm /js8
 
 
 def _text(msg):
@@ -70,6 +72,8 @@ class blk(gr.basic_block):
         self._state = None
         self._error = None
         self._greet = threading.Timer(0, lambda: None)
+        self._js8_lock = threading.Lock()
+        self._js8_wait = None           # timer while /js8 waits for the radio's confirmation
         self._switched = False          # /cw, /rtty, /usb or /js8 typed since start
         for port, handler in (("in", self._handle_in), ("status", self._handle_status),
                               ("info", self._handle_info), ("rx_rtty", self._handle_rx_rtty),
@@ -89,7 +93,31 @@ class blk(gr.basic_block):
 
     def stop(self):
         self._greet.cancel()
+        self._js8_cancel()
         return True
+
+    # /js8: "close this flowgraph" comes last, after the radio's USB-D confirmation (or
+    # after JS8_CLOSE_WAIT_S if none comes, e.g. the radio is off or the setup failed)
+    def _js8_cancel(self):
+        with self._js8_lock:
+            if self._js8_wait is not None:
+                self._js8_wait.cancel()
+                self._js8_wait = None
+
+    def _js8_expect(self):
+        self._js8_cancel()
+        with self._js8_lock:
+            self._js8_wait = threading.Timer(JS8_CLOSE_WAIT_S, self._js8_close)
+            self._js8_wait.daemon = True
+            self._js8_wait.start()
+
+    def _js8_close(self):
+        with self._js8_lock:
+            if self._js8_wait is None:
+                return
+            self._js8_wait.cancel()
+            self._js8_wait = None
+        self._note(JS8_CLOSE)
 
     def _greeting(self, mode):
         self._note(f"Mode {mode}. Type /help for commands.")
@@ -121,9 +149,11 @@ class blk(gr.basic_block):
             self._mode = cmd[1:].upper()
             self._switched = True
             self._note(f"Mode {self._mode}")
-            self._setup_radio()
             if self._mode == "JS8":
-                self._note("Close this flowgraph, then start JS8Call.")
+                self._js8_expect()
+            else:
+                self._js8_cancel()
+            self._setup_radio()
         elif cmd in ("", "/stop"):
             for m in MODES:
                 self._send(m, "")              # empty text = abort, in both blocks
@@ -150,7 +180,10 @@ class blk(gr.basic_block):
             self._state = state
 
     def _handle_info(self, msg):
-        self._note(_text(msg))
+        text = _text(msg)
+        self._note(text)
+        if text.startswith("Radio: USB-D"):
+            self._js8_close()           # does nothing unless /js8 is waiting
 
     def _handle_rx_rtty(self, msg):
         if self._mode == "RTTY":
