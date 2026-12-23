@@ -310,27 +310,28 @@ blocks:
       \ CW is the default. /rtty (and starting in RTTY) also puts the\n               radio in LSB-D;\
       \ /cw (and starting in CW) puts it in CW mode, ready for its\n               CW DECODE screen.\n\
       \  /usb         put the radio back in USB for voice (DATA off, FIL2 at 2.4 kHz, Twin PBT\n     \
-      \          centred).\n  /js8         ready the radio for JS8Call (USB-D, FIL1, Twin PBT centred).\
-      \ Then close\n               this flowgraph and start JS8Call; they can't share the CI-V port or\
-      \ audio.\n               Typed text is not sent in USB or JS8 mode; /cw or /rtty switches back.\n\
-      \  /stop        abort the current CW or RTTY transmission (an empty line does the same)\n  /help\
-      \        list the commands\nIf rx_rtty / rx_cw are connected, the console shows received text for\
-      \ the current mode as\nit is. It always shows errors and notices with a \"* \" in front. Radio state\
-      \ changes (TX / RX) go\nto gr-webserver's /trace page instead: they are sent as \"TRACE: TX\" etc.,\
-      \ and gr-webserver\nputs any line starting with \"TRACE: \" on /trace rather than the console.\n\
-      \"\"\"\n\nimport threading\n\nimport pmt\nfrom gnuradio import gr\n\nMODES = (\"RTTY\", \"CW\")\
-      \              # modes that send text\nCONSOLE_MODES = MODES + (\"USB\", \"JS8\")   # radio setup\
-      \ only; typed text is not sent\nHELP = [\"Type a line and press Enter to send it in the current\
-      \ mode.\",\n        \"/rtty or /cw: switch mode (and the radio to LSB-D or CW).\",\n        \"/usb:\
-      \ radio back to USB for voice.\",\n        \"/js8: radio to USB-D FIL1 for JS8Call; then close this\
-      \ flowgraph and start JS8Call.\",\n        \"/stop or empty line: abort.  /help: this list.\"]\n\
-      QUIET_STATES = (\"LEAD\", \"TAIL\")     # brief PTT sequencing states, not worth showing\nTRACE\
-      \ = \"TRACE: \"                   # gr-webserver shows these lines on /trace, not the console\n\
-      JS8_CLOSE = \"Close this flowgraph, then start JS8Call.\"\nJS8_CLOSE_WAIT_S = 3.0              #\
-      \ show JS8_CLOSE anyway if the radio doesn't confirm /js8\n\n\ndef _text(msg):\n    v = pmt.to_python(msg)\n\
-      \    if isinstance(v, tuple) and len(v) == 2:\n        v = v[1]\n    if isinstance(v, (bytes, bytearray)):\n\
-      \        v = bytes(v).decode(\"utf-8\", \"replace\")\n    return v if isinstance(v, str) else str(v)\n\
-      \n\nclass blk(gr.basic_block):\n    \"\"\"Routes gr-webserver console lines to CW or RTTY and shows\
+      \          centered).\n  /js8         ready the radio for JS8Call (USB-D, FIL1, Twin PBT centered).\
+      \ Then close\n               the \"ICOM Station Control\" window and start JS8Call; they can't share\
+      \ the\n               CI-V port or audio.\n               Typed text is not sent in USB or JS8 mode;\
+      \ /cw or /rtty switches back.\n  /stop        abort the current CW or RTTY transmission (an empty\
+      \ line does the same)\n  /help        list the commands\nIf rx_rtty / rx_cw are connected, the console\
+      \ shows received text for the current mode as\nit is. It always shows errors and notices with a\
+      \ \"* \" in front. Radio state changes (TX / RX) go\nto gr-webserver's /trace page instead: they\
+      \ are sent as \"TRACE: TX\" etc., and gr-webserver\nputs any line starting with \"TRACE: \" on /trace\
+      \ rather than the console.\n\"\"\"\n\nimport threading\n\nimport pmt\nfrom gnuradio import gr\n\n\
+      MODES = (\"RTTY\", \"CW\")              # modes that send text\nCONSOLE_MODES = MODES + (\"USB\"\
+      , \"JS8\")   # radio setup only; typed text is not sent\nHELP = [\"Type a line and press Enter to\
+      \ send it in the current mode.\",\n        \"/rtty or /cw: switch mode (and the radio to LSB-D or\
+      \ CW).\",\n        \"/usb: radio back to USB for voice.\",\n        \"/js8: radio to USB-D FIL1\
+      \ for JS8Call; then close the \\\"ICOM Station Control\\\" window and start JS8Call.\",\n      \
+      \  \"/stop or empty line: abort.  /help: this list.\"]\nQUIET_STATES = (\"LEAD\", \"TAIL\")    \
+      \ # brief PTT sequencing states, not worth showing\nTRACE = \"TRACE: \"                   # gr-webserver\
+      \ shows these lines on /trace, not the console\nJS8_CLOSE = 'Close the \"ICOM Station Control\"\
+      \ window; then start JS8Call.'\nJS8_CLOSE_WAIT_S = 3.0              # show JS8_CLOSE anyway if the\
+      \ radio doesn't confirm /js8\n\n\ndef _text(msg):\n    v = pmt.to_python(msg)\n    if isinstance(v,\
+      \ tuple) and len(v) == 2:\n        v = v[1]\n    if isinstance(v, (bytes, bytearray)):\n       \
+      \ v = bytes(v).decode(\"utf-8\", \"replace\")\n    return v if isinstance(v, str) else str(v)\n\n\
+      \nclass blk(gr.basic_block):\n    \"\"\"Routes gr-webserver console lines to CW or RTTY and shows\
       \ radio status.\n\n    mode: 'CW', 'RTTY', 'USB' or 'JS8' at start (the radio is set up as /cw,\
       \ /rtty, /usb or\n          /js8 would); change it from the console with those commands.\n    \"\
       \"\"\n\n    def __init__(self, mode='CW'):\n        gr.basic_block.__init__(self, name='Console\
@@ -348,13 +349,13 @@ blocks:
       \ has connected\n        self._switched = False\n        self._greet = threading.Timer(1.0, self._greeting,\
       \ (self._mode,))\n        self._greet.daemon = True\n        self._greet.start()\n        return\
       \ True\n\n    def stop(self):\n        self._greet.cancel()\n        self._js8_cancel()\n      \
-      \  return True\n\n    # /js8: \"close this flowgraph\" comes last, after the radio's USB-D confirmation\
-      \ (or\n    # after JS8_CLOSE_WAIT_S if none comes, e.g. the radio is off or the setup failed)\n\
-      \    def _js8_cancel(self):\n        with self._js8_lock:\n            if self._js8_wait is not\
-      \ None:\n                self._js8_wait.cancel()\n                self._js8_wait = None\n\n    def\
-      \ _js8_expect(self):\n        self._js8_cancel()\n        with self._js8_lock:\n            self._js8_wait\
-      \ = threading.Timer(JS8_CLOSE_WAIT_S, self._js8_close)\n            self._js8_wait.daemon = True\n\
-      \            self._js8_wait.start()\n\n    def _js8_close(self):\n        with self._js8_lock:\n\
+      \  return True\n\n    # /js8: the \"close the window\" line comes last, after the radio's USB-D\
+      \ confirmation (or\n    # after JS8_CLOSE_WAIT_S if none comes, e.g. the radio is off or the setup\
+      \ failed)\n    def _js8_cancel(self):\n        with self._js8_lock:\n            if self._js8_wait\
+      \ is not None:\n                self._js8_wait.cancel()\n                self._js8_wait = None\n\
+      \n    def _js8_expect(self):\n        self._js8_cancel()\n        with self._js8_lock:\n       \
+      \     self._js8_wait = threading.Timer(JS8_CLOSE_WAIT_S, self._js8_close)\n            self._js8_wait.daemon\
+      \ = True\n            self._js8_wait.start()\n\n    def _js8_close(self):\n        with self._js8_lock:\n\
       \            if self._js8_wait is None:\n                return\n            self._js8_wait.cancel()\n\
       \            self._js8_wait = None\n        self._note(JS8_CLOSE)\n\n    def _greeting(self, mode):\n\
       \        self._note(f\"Mode {mode}. Type /help for commands.\")\n        if not self._switched:\n\

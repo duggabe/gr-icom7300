@@ -282,7 +282,7 @@ class TxController:
         if pbt is None:
             pbt_note = "."
         elif pbt == 128:
-            pbt_note = ", Twin PBT centred."
+            pbt_note = ", Twin PBT centered."
         elif pbt > 128:
             pbt_note = ", passband shifted up (Twin PBT)."
         else:
@@ -302,7 +302,7 @@ class TxController:
             self.on_error(f"{sideband} setup failed: {e}")
             return
         width = f" {width_hz / 1000:g} kHz" if width_hz is not None else ""
-        self.on_info(f"Radio: {sideband} mode (DATA off), FIL{filt}{width}, Twin PBT centred.")
+        self.on_info(f"Radio: {sideband} mode (DATA off), FIL{filt}{width}, Twin PBT centered.")
 
     def _on_timer(self) -> None:
         s = self._state

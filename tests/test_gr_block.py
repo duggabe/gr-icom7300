@@ -136,7 +136,7 @@ class TestGrBlock(unittest.TestCase):
             self.assertEqual(radio.radio.mode, (0x01, 0x02))
             blk._post(pmt.intern("radio"), pmt.intern("JS8"))
             self.assertTrue(wait(lambda: info.num_messages() >= 4))
-            self.assertIn("USB-D mode, FIL1, Twin PBT centred", pmt.symbol_to_string(info.get_message(3)))
+            self.assertIn("USB-D mode, FIL1, Twin PBT centered", pmt.symbol_to_string(info.get_message(3)))
             self.assertEqual(radio.radio.mode, (0x01, 0x01))
 
             mutes = [pmt.to_python(mute.get_message(i)) for i in range(mute.num_messages())]

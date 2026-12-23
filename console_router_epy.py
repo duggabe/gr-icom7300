@@ -19,9 +19,10 @@ Each line typed in the console is sent in the current mode. Commands:
                radio in LSB-D; /cw (and starting in CW) puts it in CW mode, ready for its
                CW DECODE screen.
   /usb         put the radio back in USB for voice (DATA off, FIL2 at 2.4 kHz, Twin PBT
-               centred).
-  /js8         ready the radio for JS8Call (USB-D, FIL1, Twin PBT centred). Then close
-               this flowgraph and start JS8Call; they can't share the CI-V port or audio.
+               centered).
+  /js8         ready the radio for JS8Call (USB-D, FIL1, Twin PBT centered). Then close
+               the "ICOM Station Control" window and start JS8Call; they can't share the
+               CI-V port or audio.
                Typed text is not sent in USB or JS8 mode; /cw or /rtty switches back.
   /stop        abort the current CW or RTTY transmission (an empty line does the same)
   /help        list the commands
@@ -41,11 +42,11 @@ CONSOLE_MODES = MODES + ("USB", "JS8")   # radio setup only; typed text is not s
 HELP = ["Type a line and press Enter to send it in the current mode.",
         "/rtty or /cw: switch mode (and the radio to LSB-D or CW).",
         "/usb: radio back to USB for voice.",
-        "/js8: radio to USB-D FIL1 for JS8Call; then close this flowgraph and start JS8Call.",
+        "/js8: radio to USB-D FIL1 for JS8Call; then close the \"ICOM Station Control\" window and start JS8Call.",
         "/stop or empty line: abort.  /help: this list."]
 QUIET_STATES = ("LEAD", "TAIL")     # brief PTT sequencing states, not worth showing
 TRACE = "TRACE: "                   # gr-webserver shows these lines on /trace, not the console
-JS8_CLOSE = "Close this flowgraph, then start JS8Call."
+JS8_CLOSE = 'Close the "ICOM Station Control" window; then start JS8Call.'
 JS8_CLOSE_WAIT_S = 3.0              # show JS8_CLOSE anyway if the radio doesn't confirm /js8
 
 
@@ -96,7 +97,7 @@ class blk(gr.basic_block):
         self._js8_cancel()
         return True
 
-    # /js8: "close this flowgraph" comes last, after the radio's USB-D confirmation (or
+    # /js8: the "close the window" line comes last, after the radio's USB-D confirmation (or
     # after JS8_CLOSE_WAIT_S if none comes, e.g. the radio is off or the setup failed)
     def _js8_cancel(self):
         with self._js8_lock:
